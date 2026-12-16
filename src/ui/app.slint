@@ -1,0 +1,192 @@
+
+import { Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "CyberRadio";
+    width: 720px;
+    height: 480px;
+    background: #101820;
+
+    in-out property <string> current-station:
+        "No station selected";
+
+    in-out property <string> connection-status:
+        "UI preview - daemon IPC volgt";
+
+    in-out property <int> volume: 65;
+
+    callback play-requested();
+    callback pause-requested();
+    callback stop-requested();
+    callback station-selected(string);
+    callback volume-step(int);
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+
+        // Header
+        HorizontalLayout {
+            alignment: center;
+
+            Text {
+                text: "CYBERRADIO";
+                color: #e2e8f0;
+                font-size: 24px;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                background: transparent;
+            }
+
+            Text {
+                text: "INTERNET RADIO";
+                color: #64748b;
+                font-size: 11px;
+            }
+        }
+
+        // Current playback
+        Rectangle {
+            background: #1e293b;
+            border-radius: 10px;
+            height: 120px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+
+                Text {
+                    text: "NOW PLAYING";
+                    color: #94a3b8;
+                    font-size: 11px;
+                }
+
+                Text {
+                    text: root.current-station;
+                    color: #f8fafc;
+                    font-size: 26px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: root.connection-status;
+                    color: #94a3b8;
+                    font-size: 12px;
+                }
+            }
+        }
+
+        // Playback controls
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+
+            Button {
+                text: "Play";
+                clicked => {
+                    root.play-requested();
+                }
+            }
+
+            Button {
+                text: "Pause";
+                clicked => {
+                    root.pause-requested();
+                }
+            }
+
+            Button {
+                text: "Stop";
+                clicked => {
+                    root.stop-requested();
+                }
+            }
+        }
+
+        // Station list
+        Text {
+            text: "STATIONS";
+            color: #94a3b8;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Button {
+                text: "Radio Paradise";
+                clicked => {
+                    root.station-selected("radio-paradise");
+                }
+            }
+
+            Button {
+                text: "SomaFM Groove Salad";
+                clicked => {
+                    root.station-selected("soma-groove");
+                }
+            }
+
+            Button {
+                text: "BBC Radio 6";
+                clicked => {
+                    root.station-selected("bbc-6");
+                }
+            }
+        }
+
+        // Volume
+        Rectangle {
+            background: #1e293b;
+            border-radius: 8px;
+            height: 65px;
+
+            HorizontalLayout {
+                padding: 12px;
+                alignment: center;
+                spacing: 12px;
+
+                Text {
+                    text: "VOLUME";
+                    color: #94a3b8;
+                    font-size: 12px;
+                }
+
+                Button {
+                    text: "-";
+                    clicked => {
+                        root.volume-step(-5);
+                    }
+                }
+
+                Text {
+                    text: root.volume + "%";
+                    color: #f8fafc;
+                    font-size: 18px;
+                    horizontal-alignment: center;
+                }
+
+                Button {
+                    text: "+";
+                    clicked => {
+                        root.volume-step(5);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            background: transparent;
+        }
+
+        Text {
+            text: "CYBERRADIO | LOCAL AUDIO SERVICE";
+            color: #475569;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+}

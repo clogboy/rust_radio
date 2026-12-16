@@ -1,6 +1,5 @@
-
-use gstreamer as gst;
 use gst::prelude::*;
+use gstreamer as gst;
 
 use std::env;
 use std::error::Error;
@@ -26,9 +25,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
 
         [command] if command == "daemon" => {
-            return Err(io::Error::other(
-                "Daemon IPC is not implemented yet."
-            ).into());
+            return Err(io::Error::other("Daemon IPC is not implemented yet.").into());
         }
 
         [command, uri] if command == "play-url" => {
@@ -36,9 +33,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
 
         // Backwards compatibility with the original CLI.
-        [uri] if uri.starts_with("http://")
-            || uri.starts_with("https://") =>
-        {
+        [uri] if uri.starts_with("http://") || uri.starts_with("https://") => {
             play_url(uri)?;
         }
 
@@ -86,19 +81,17 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 }
 
 fn play_url(uri: &str) -> Result<(), Box<dyn Error>> {
-    if !uri.starts_with("http://")
-        && !uri.starts_with("https://")
-    {
+    if !uri.starts_with("http://") && !uri.starts_with("https://") {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "Only HTTP and HTTPS streams are supported."
-        ).into());
+            "Only HTTP and HTTPS streams are supported.",
+        )
+        .into());
     }
 
     gst::init()?;
 
-    let player = gst::ElementFactory::make("playbin")
-        .build()?;
+    let player = gst::ElementFactory::make("playbin").build()?;
 
     player.set_property("uri", uri);
 
@@ -107,16 +100,13 @@ fn play_url(uri: &str) -> Result<(), Box<dyn Error>> {
     println!("CyberRadio started");
     println!("Stream: {uri}");
 
-    let bus = player.bus()
-        .expect("No GStreamer bus available");
-
+    let bus = player
+        .bus()
+        .ok_or_else(|| std::io::Error::other("No GStreamer bus available"))?;
     loop {
         let message = bus.timed_pop_filtered(
             gst::ClockTime::NONE,
-            &[
-                gst::MessageType::Error,
-                gst::MessageType::Eos,
-            ],
+            &[gst::MessageType::Error, gst::MessageType::Eos],
         );
 
         match message {

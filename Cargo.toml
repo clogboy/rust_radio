@@ -12,3 +12,11 @@ slint = "1.19.0"
 [build-dependencies]
 slint-build = "1.19.0"
 
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"

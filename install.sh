@@ -1,5 +1,50 @@
 
 #!/usr/bin/env bash
+
+
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "CyberRadio: controleren van build dependencies..."
+
+missing=0
+
+# Benodigde programma's
+for cmd in cargo rustc pkg-config; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "[ONTBREEKT] Programma: $cmd"
+        missing=1
+    fi
+done
+
+# Benodigde native libraries via pkg-config
+packages=(
+    fontconfig
+    gstreamer-1.0
+    gstreamer-base-1.0
+)
+
+if command -v pkg-config >/dev/null 2>&1; then
+    for package in "${packages[@]}"; do
+        if pkg-config --exists "$package"; then
+            version=$(pkg-config --modversion "$package")
+            echo "[OK] $package ($version)"
+        else
+            echo "[ONTBREEKT] Bibliotheek: $package"
+            missing=1
+        fi
+    done
+fi
+
+if [[ "$missing" -ne 0 ]]; then
+    echo
+    echo "Build afgebroken: ontbrekende dependencies."
+    exit 1
+fi
+
+echo
+echo "Alle gecontroleerde dependencies zijn aanwezig."
+
 set -Eeuo pipefail
 
 APP_NAME="cyberradio"

@@ -60,6 +60,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 
     let play_tx = command_tx.clone();
     let play_station = Rc::clone(&selected_station);
+    let play_station_list = Rc::clone(&station_list);
     let play_ui = ui.as_weak();
     ui.on_play_requested(move || {
         let Some(station) = play_station.borrow().clone() else {
@@ -68,6 +69,13 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
             }
             return;
         };
+
+        let station_number = play_station_list
+            .borrow()
+            .iter()
+            .position(|item| item.id == station.id)
+            .map(|index| index + 1)
+            .unwrap_or_default();
 
         if play_tx
             .send(PlayerCommand::Play {
@@ -80,6 +88,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                 ui.set_connection_status("Audio engine unavailable".into());
             }
         } else if let Some(ui) = play_ui.upgrade() {
+            ui.set_station_number(format!("{station_number:02}").into());
             ui.set_connection_status("Connecting…".into());
             ui.set_track_artist("—".into());
             ui.set_track_title("Waiting for stream metadata".into());
@@ -136,15 +145,9 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                         .position(|item| item.id == station.id)
                         .map(|index| index + 1)
                         .unwrap_or_default();
-                    ui.set_current_station(station.name.into());
-                    ui.set_station_number(format!("{number:02}").into());
-                    ui.set_connection_status("Preset selected · press PLAY".into());
-                    ui.set_stream_host("—".into());
-                    ui.set_stream_ip("—".into());
-                    ui.set_server_location("Not available".into());
-                    ui.set_track_artist("—".into());
-                    ui.set_track_title("No stream metadata".into());
-                    ui.set_buffer_status("—".into());
+                    ui.set_connection_status(
+                        format!("Preset {number:02} selected · press PLAY").into(),
+                    );
                 }
                 None => ui.set_connection_status("Station not found".into()),
             }
@@ -266,6 +269,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 
     let delete_list = Rc::clone(&station_list);
     let delete_id = Rc::clone(&selected_station);
+    let delete_tx = command_tx.clone();
     let delete_ui = ui.as_weak();
     ui.on_delete_station_requested(move |station_id| {
         let mut stations = delete_list.borrow_mut();
@@ -279,6 +283,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                     .is_some_and(|station| station.id == station_id.as_str())
                 {
                     *delete_id.borrow_mut() = None;
+                    let _ = delete_tx.send(PlayerCommand::Stop);
                 }
                 let selected_number = delete_id.borrow().as_ref().and_then(|selected| {
                     stations

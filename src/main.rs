@@ -1,9 +1,17 @@
-use gst::prelude::*;
-use gstreamer as gst;
+mod core;
+mod player;
 
+use core::{find_station, Station};
+use player::gstreamer::{spawn_player, PlayerCommand, PlayerEvent};
+
+use slint::ComponentHandle;
+use std::cell::RefCell;
 use std::env;
 use std::error::Error;
 use std::io;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::Duration;
 
 slint::include_modules!();
 
@@ -19,24 +27,12 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     match args.as_slice() {
         [] => print_help(),
-
-        [command] if command == "ui" => {
-            run_ui()?;
-        }
-
+        [command] if command == "ui" => run_ui()?,
         [command] if command == "daemon" => {
             return Err(io::Error::other("Daemon IPC is not implemented yet.").into());
         }
-
-        [command, uri] if command == "play-url" => {
-            play_url(uri)?;
-        }
-
-        // Backwards compatibility with the original CLI.
-        [uri] if uri.starts_with("http://") || uri.starts_with("https://") => {
-            play_url(uri)?;
-        }
-
+        [command, uri] if command == "play-url" => play_url(uri)?,
+        [uri] if uri.starts_with("http://") || uri.starts_with("https://") => play_url(uri)?,
         _ => print_help(),
     }
 
@@ -54,29 +50,106 @@ fn print_help() {
 
 fn run_ui() -> Result<(), Box<dyn Error>> {
     let ui = MainWindow::new()?;
+    let (command_tx, event_rx, worker) = spawn_player();
+    let selected_station: Rc<RefCell<Option<Station>>> = Rc::new(RefCell::new(None));
 
-    ui.on_play_requested(|| {
-        println!("Play requested");
+    let play_tx = command_tx.clone();
+    let play_station = Rc::clone(&selected_station);
+    let play_ui = ui.as_weak();
+    ui.on_play_requested(move || {
+        let Some(station) = *play_station.borrow() else {
+            if let Some(ui) = play_ui.upgrade() {
+                ui.set_connection_status("Select a station first".into());
+            }
+            return;
+        };
+
+        if play_tx.send(PlayerCommand::Play {
+            uri: station.stream_url.to_owned(),
+            station: station.name.to_owned(),
+        }).is_err() {
+            if let Some(ui) = play_ui.upgrade() {
+                ui.set_connection_status("Audio engine is unavailable".into());
+            }
+        } else if let Some(ui) = play_ui.upgrade() {
+            ui.set_connection_status("Connecting…".into());
+        }
     });
 
-    ui.on_pause_requested(|| {
-        println!("Pause requested");
+    let pause_tx = command_tx.clone();
+    let pause_ui = ui.as_weak();
+    ui.on_pause_requested(move || {
+        if pause_tx.send(PlayerCommand::Pause).is_err() {
+            if let Some(ui) = pause_ui.upgrade() {
+                ui.set_connection_status("Audio engine is unavailable".into());
+            }
+        }
     });
 
-    ui.on_stop_requested(|| {
-        println!("Stop requested");
+    let stop_tx = command_tx.clone();
+    let stop_ui = ui.as_weak();
+    ui.on_stop_requested(move || {
+        if stop_tx.send(PlayerCommand::Stop).is_err() {
+            if let Some(ui) = stop_ui.upgrade() {
+                ui.set_connection_status("Audio engine is unavailable".into());
+            }
+        }
     });
 
-    ui.on_station_selected(|station_id| {
-        println!("Station selected: {station_id}");
+    let select_station = Rc::clone(&selected_station);
+    let select_ui = ui.as_weak();
+    ui.on_station_selected(move |station_id| {
+        let station = find_station(station_id.as_str());
+        *select_station.borrow_mut() = station;
+
+        if let Some(ui) = select_ui.upgrade() {
+            match station {
+                Some(station) => {
+                    ui.set_current_station(station.name.into());
+                    ui.set_connection_status("Ready".into());
+                }
+                None => {
+                    ui.set_current_station("Unknown station".into());
+                    ui.set_connection_status("Station not configured".into());
+                }
+            }
+        }
     });
 
-    ui.on_volume_step(|step| {
-        println!("Volume change requested: {step}");
-    });
+    let status_ui = ui.as_weak();
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(100),
+        move || {
+            while let Ok(event) = event_rx.try_recv() {
+                if let Some(ui) = status_ui.upgrade() {
+                    match event {
+                        PlayerEvent::Status { station, status } => {
+                            if let Some(station) = station {
+                                ui.set_current_station(station.into());
+                            }
+                            ui.set_connection_status(status.into());
+                        }
+                        PlayerEvent::Error { station, message } => {
+                            if let Some(station) = station {
+                                ui.set_current_station(station.into());
+                            }
+                            ui.set_connection_status(format!("Playback error: {message}").into());
+                        }
+                    }
+                }
+            }
+        },
+    );
 
-    ui.run()?;
+    let result = ui.run();
+    let _ = command_tx.send(PlayerCommand::Shutdown);
+    if worker.join().is_err() {
+        eprintln!("Audio worker terminated unexpectedly.");
+    }
 
+    result?;
     Ok(())
 }
 
@@ -89,51 +162,25 @@ fn play_url(uri: &str) -> Result<(), Box<dyn Error>> {
         .into());
     }
 
-    gst::init()?;
+    let (command_tx, event_rx, worker) = spawn_player();
+    command_tx.send(PlayerCommand::Play {
+        uri: uri.to_owned(),
+        station: uri.to_owned(),
+    })?;
 
-    let player = gst::ElementFactory::make("playbin").build()?;
-
-    player.set_property("uri", uri);
-
-    player.set_state(gst::State::Playing)?;
-
-    println!("CyberRadio started");
-    println!("Stream: {uri}");
-
-    let bus = player
-        .bus()
-        .ok_or_else(|| std::io::Error::other("No GStreamer bus available"))?;
     loop {
-        let message = bus.timed_pop_filtered(
-            gst::ClockTime::NONE,
-            &[gst::MessageType::Error, gst::MessageType::Eos],
-        );
-
-        match message {
-            Some(msg) => match msg.view() {
-                gst::MessageView::Error(err) => {
-                    eprintln!("Playback error: {}", err.error());
-
-                    if let Some(debug) = err.debug() {
-                        eprintln!("Debug: {debug}");
-                    }
-
-                    break;
-                }
-
-                gst::MessageView::Eos(..) => {
-                    println!("Stream ended.");
-                    break;
-                }
-
-                _ => {}
-            },
-
-            None => continue,
+        match event_rx.recv() {
+            Ok(PlayerEvent::Status { status, .. }) => println!("{status}"),
+            Ok(PlayerEvent::Error { message, .. }) => {
+                let _ = command_tx.send(PlayerCommand::Shutdown);
+                let _ = worker.join();
+                return Err(io::Error::other(message).into());
+            }
+            Err(_) => break,
         }
     }
 
-    player.set_state(gst::State::Null)?;
-
+    let _ = command_tx.send(PlayerCommand::Shutdown);
+    let _ = worker.join();
     Ok(())
 }

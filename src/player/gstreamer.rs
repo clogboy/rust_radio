@@ -261,7 +261,7 @@ fn resolve_stream_host(uri: &str) -> (String, String) {
     };
 
     let authority = remainder
-        .split(['/', '?', '#'])
+        .split(|character| matches!(character, '/' | '?' | '#'))
         .next()
         .unwrap_or_default()
         .rsplit('@')

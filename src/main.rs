@@ -56,7 +56,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
     let selected_station: Rc<RefCell<Option<Station>>> = Rc::new(RefCell::new(None));
     let editing_station_id: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
-    ui.set_stations(ModelRc::from(station_items(&station_list.borrow())));
+    ui.set_stations(station_model(&station_list.borrow()));
 
     let play_tx = command_tx.clone();
     let play_station = Rc::clone(&selected_station);
@@ -237,7 +237,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 if let Some(ui) = save_ui.upgrade() {
-                    ui.set_stations(ModelRc::from(station_items(&stations)));
+                    ui.set_stations(station_model(&stations));
                     ui.set_management_status("Station saved".into());
                 }
             }
@@ -266,7 +266,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                     *delete_id.borrow_mut() = None;
                 }
                 if let Some(ui) = delete_ui.upgrade() {
-                    ui.set_stations(ModelRc::from(station_items(&stations)));
+                    ui.set_stations(station_model(&stations));
                     ui.set_management_status("Station deleted".into());
                     if delete_id.borrow().is_none() {
                         ui.set_current_station("No station selected".into());
@@ -340,6 +340,11 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 
     result?;
     Ok(())
+}
+
+fn station_model(stations: &[Station]) -> ModelRc<StationItem> {
+    let items = station_items(stations);
+    ModelRc::from(items.as_slice())
 }
 
 fn station_items(stations: &[Station]) -> Vec<StationItem> {

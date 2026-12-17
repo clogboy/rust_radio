@@ -349,7 +349,7 @@ fn station_items(stations: &[Station]) -> Vec<StationItem> {
         .map(|(index, station)| StationItem {
             id: station.id.clone().into(),
             name: station.name.clone().into(),
-            number: (index + 1) as i32,
+            number: format!("{:02}", index + 1).into(),
         })
         .collect()
 }

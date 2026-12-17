@@ -11,6 +11,7 @@ export component MainWindow inherits Window {
 
     callback play-requested();
     callback pause-requested();
+    callback resume-requested();
     callback stop-requested();
     callback station-selected(string);
 
@@ -79,6 +80,11 @@ export component MainWindow inherits Window {
             Button {
                 text: "Pause";
                 clicked => { root.pause-requested(); }
+            }
+
+            Button {
+                text: "Resume";
+                clicked => { root.resume-requested(); }
             }
 
             Button {

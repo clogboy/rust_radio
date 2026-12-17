@@ -85,9 +85,9 @@ pub fn save_stations(stations: &[Station]) -> Result<(), Box<dyn Error>> {
 
     let mut contents = String::from("# CyberRadio station list v1\n");
     for station in stations {
-        if station.id.contains(['\t', '\n', '\r'])
-            || station.name.contains(['\t', '\n', '\r'])
-            || station.stream_url.contains(['\t', '\n', '\r'])
+        if [station.id.as_str(), station.name.as_str(), station.stream_url.as_str()]
+            .iter()
+            .any(|value| value.chars().any(|character| matches!(character, '\t' | '\n' | '\r')))
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,

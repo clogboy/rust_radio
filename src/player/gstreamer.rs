@@ -9,6 +9,7 @@ use std::time::Duration;
 pub enum PlayerCommand {
     Play { uri: String, station: String },
     Pause,
+    Resume,
     Stop,
     Shutdown,
 }
@@ -78,6 +79,24 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
                                 message: format!("Could not pause playback: {error}"),
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(PlayerCommand::Resume) => {
+                if let Some(active_pipeline) = pipeline.as_ref() {
+                    match active_pipeline.set_state(gst::State::Playing) {
+                        Ok(_) => {
+                            let _ = event_tx.send(PlayerEvent::Status {
+                                station: current_station.clone(),
+                                status: "Playing".into(),
+                            });
+                        }
+                        Err(error) => {
+                            let _ = event_tx.send(PlayerEvent::Error {
+                                station: current_station.clone(),
+                                message: format!("Could not resume playback: {error}"),
                             });
                         }
                     }

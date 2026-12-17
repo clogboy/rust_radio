@@ -236,8 +236,23 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                         *selected = updated.clone();
                     }
                 }
+                let selected_number = save_selected
+                    .borrow()
+                    .as_ref()
+                    .and_then(|selected| {
+                        stations
+                            .iter()
+                            .position(|station| station.id == selected.id)
+                            .map(|index| index + 1)
+                    });
                 if let Some(ui) = save_ui.upgrade() {
                     ui.set_stations(station_model(&stations));
+                    if let Some(number) = selected_number {
+                        if let Some(selected) = save_selected.borrow().as_ref() {
+                            ui.set_current_station(selected.name.clone().into());
+                        }
+                        ui.set_station_number(format!("{number:02}").into());
+                    }
                     ui.set_management_status("Station saved".into());
                 }
             }
@@ -265,10 +280,18 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                 {
                     *delete_id.borrow_mut() = None;
                 }
+                let selected_number = delete_id.borrow().as_ref().and_then(|selected| {
+                    stations
+                        .iter()
+                        .position(|station| station.id == selected.id)
+                        .map(|index| index + 1)
+                });
                 if let Some(ui) = delete_ui.upgrade() {
                     ui.set_stations(station_model(&stations));
                     ui.set_management_status("Station deleted".into());
-                    if delete_id.borrow().is_none() {
+                    if let Some(number) = selected_number {
+                        ui.set_station_number(format!("{number:02}").into());
+                    } else {
                         ui.set_current_station("No station selected".into());
                         ui.set_station_number("--".into());
                     }

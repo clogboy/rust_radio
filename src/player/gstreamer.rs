@@ -55,7 +55,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         pipeline = Some(new_pipeline);
                         let _ = event_tx.send(PlayerEvent::Status {
                             station: current_station.clone(),
-                            status: "Playing".into(),
+                            status: "Connecting…".into(),
                         });
                     }
                     Err(message) => {
@@ -72,7 +72,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         Ok(_) => {
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
-                                status: "Paused".into(),
+                                status: "Pausing…".into(),
                             });
                         }
                         Err(error) => {
@@ -90,7 +90,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         Ok(_) => {
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
-                                status: "Playing".into(),
+                                status: "Resuming…".into(),
                             });
                         }
                         Err(error) => {
@@ -120,7 +120,11 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
             if let Some(bus) = active_pipeline.bus() {
                 if let Some(message) = bus.timed_pop_filtered(
                     gst::ClockTime::from_mseconds(1),
-                    &[gst::MessageType::Error, gst::MessageType::Eos],
+                    &[
+                        gst::MessageType::Error,
+                        gst::MessageType::Eos,
+                        gst::MessageType::StateChanged,
+                    ],
                 ) {
                     match message.view() {
                         gst::MessageView::Error(error) => {
@@ -143,6 +147,26 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                                 station: current_station.clone(),
                                 status: "Stream ended".into(),
                             });
+                        }
+                        gst::MessageView::StateChanged(state) => {
+                            let is_pipeline_message = message
+                                .src()
+                                .is_some_and(|source| source.name() == active_pipeline.name());
+
+                            if is_pipeline_message {
+                                let status = match state.current() {
+                                    gst::State::Playing => Some("Playing"),
+                                    gst::State::Paused => Some("Paused"),
+                                    _ => None,
+                                };
+
+                                if let Some(status) = status {
+                                    let _ = event_tx.send(PlayerEvent::Status {
+                                        station: current_station.clone(),
+                                        status: status.into(),
+                                    });
+                                }
+                            }
                         }
                         _ => {}
                     }

@@ -10,7 +10,6 @@ use std::env;
 use std::error::Error;
 use std::io;
 use std::rc::Rc;
-use std::sync::mpsc;
 use std::time::Duration;
 
 slint::include_modules!();
@@ -81,6 +80,17 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
     ui.on_pause_requested(move || {
         if pause_tx.send(PlayerCommand::Pause).is_err() {
             if let Some(ui) = pause_ui.upgrade() {
+                ui.set_connection_status("Audio engine is unavailable".into());
+            }
+        }
+    });
+
+
+    let resume_tx = command_tx.clone();
+    let resume_ui = ui.as_weak();
+    ui.on_resume_requested(move || {
+        if resume_tx.send(PlayerCommand::Resume).is_err() {
+            if let Some(ui) = resume_ui.upgrade() {
                 ui.set_connection_status("Audio engine is unavailable".into());
             }
         }

@@ -1,7 +1,7 @@
 mod core;
 mod player;
 
-use core::{find_station, Station};
+use crate::core::{find_station, Station};
 use player::gstreamer::{spawn_player, PlayerCommand, PlayerEvent};
 
 use slint::ComponentHandle;

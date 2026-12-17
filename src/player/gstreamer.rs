@@ -1,6 +1,7 @@
 use gst::prelude::*;
 use gstreamer as gst;
 
+use std::net::ToSocketAddrs;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -18,6 +19,9 @@ pub enum PlayerCommand {
 pub enum PlayerEvent {
     Status { station: Option<String>, status: String },
     Error { station: Option<String>, message: String },
+    StreamInfo { host: String, ip: String },
+    Metadata { artist: String, title: String },
+    Buffering { percent: i32 },
 }
 
 pub fn spawn_player() -> (Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHandle<()>) {
@@ -40,6 +44,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
 
     let mut pipeline: Option<gst::Element> = None;
     let mut current_station: Option<String> = None;
+    let mut desired_playing = false;
     let mut running = true;
 
     while running {
@@ -49,6 +54,10 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                     let _ = old_pipeline.set_state(gst::State::Null);
                 }
                 current_station = Some(station);
+                desired_playing = true;
+
+                let (host, ip) = resolve_stream_host(&uri);
+                let _ = event_tx.send(PlayerEvent::StreamInfo { host, ip });
 
                 match start_pipeline(&uri) {
                     Ok(new_pipeline) => {
@@ -59,6 +68,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         });
                     }
                     Err(message) => {
+                        desired_playing = false;
                         let _ = event_tx.send(PlayerEvent::Error {
                             station: current_station.clone(),
                             message,
@@ -67,6 +77,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                 }
             }
             Ok(PlayerCommand::Pause) => {
+                desired_playing = false;
                 if let Some(active_pipeline) = pipeline.as_ref() {
                     match active_pipeline.set_state(gst::State::Paused) {
                         Ok(_) => {
@@ -85,6 +96,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                 }
             }
             Ok(PlayerCommand::Resume) => {
+                desired_playing = true;
                 if let Some(active_pipeline) = pipeline.as_ref() {
                     match active_pipeline.set_state(gst::State::Playing) {
                         Ok(_) => {
@@ -103,6 +115,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                 }
             }
             Ok(PlayerCommand::Stop) => {
+                desired_playing = false;
                 if let Some(active_pipeline) = pipeline.take() {
                     let _ = active_pipeline.set_state(gst::State::Null);
                 }
@@ -110,11 +123,14 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                     station: current_station.clone(),
                     status: "Stopped".into(),
                 });
+                let _ = event_tx.send(PlayerEvent::Buffering { percent: 0 });
             }
             Ok(PlayerCommand::Shutdown) => running = false,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => running = false,
         }
+
+        let mut remove_pipeline = false;
 
         if let Some(active_pipeline) = pipeline.as_ref() {
             if let Some(bus) = active_pipeline.bus() {
@@ -124,6 +140,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         gst::MessageType::Error,
                         gst::MessageType::Eos,
                         gst::MessageType::StateChanged,
+                        gst::MessageType::Tag,
+                        gst::MessageType::Buffering,
                     ],
                 ) {
                     match message.view() {
@@ -134,7 +152,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                                 details.push_str(&debug);
                             }
                             let _ = active_pipeline.set_state(gst::State::Null);
-                            pipeline = None;
+                            remove_pipeline = true;
+                            desired_playing = false;
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
                                 message: details,
@@ -142,7 +161,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         }
                         gst::MessageView::Eos(..) => {
                             let _ = active_pipeline.set_state(gst::State::Null);
-                            pipeline = None;
+                            remove_pipeline = true;
+                            desired_playing = false;
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
                                 status: "Stream ended".into(),
@@ -168,10 +188,44 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                                 }
                             }
                         }
+                        gst::MessageView::Tag(tag) => {
+                            let tags = tag.tags();
+                            let artist = tags
+                                .get::<gst::tags::Artist>()
+                                .map(|value| value.get().to_string())
+                                .unwrap_or_default();
+                            let title = tags
+                                .get::<gst::tags::Title>()
+                                .map(|value| value.get().to_string())
+                                .unwrap_or_default();
+
+                            if !artist.is_empty() || !title.is_empty() {
+                                let _ = event_tx.send(PlayerEvent::Metadata { artist, title });
+                            }
+                        }
+                        gst::MessageView::Buffering(buffering) => {
+                            let percent = buffering.percent();
+                            let _ = event_tx.send(PlayerEvent::Buffering { percent });
+
+                            if desired_playing && percent < 100 {
+                                let _ = active_pipeline.set_state(gst::State::Paused);
+                                let _ = event_tx.send(PlayerEvent::Status {
+                                    station: current_station.clone(),
+                                    status: format!("Buffering {percent}%"),
+                                });
+                            } else if desired_playing && percent == 100 {
+                                let _ = active_pipeline.set_state(gst::State::Playing);
+                            }
+                        }
                         _ => {}
                     }
                 }
             }
+        }
+
+        if remove_pipeline {
+            pipeline = None;
+            let _ = event_tx.send(PlayerEvent::Buffering { percent: 0 });
         }
     }
 
@@ -180,7 +234,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
     }
     let _ = event_tx.send(PlayerEvent::Status {
         station: current_station,
-        status: "Audio engine stopped".into(),
+        status: "Audio worker stopped".into(),
     });
 }
 
@@ -194,8 +248,55 @@ fn start_pipeline(uri: &str) -> Result<gst::Element, String> {
         .map_err(|error| format!("Could not create GStreamer playbin: {error}"))?;
 
     player.set_property("uri", uri);
-    player.set_state(gst::State::Playing)
+    player
+        .set_state(gst::State::Playing)
         .map_err(|error| format!("Could not start stream: {error}"))?;
 
     Ok(player)
+}
+
+fn resolve_stream_host(uri: &str) -> (String, String) {
+    let Some((scheme, remainder)) = uri.split_once("://") else {
+        return ("—".into(), "—".into());
+    };
+
+    let authority = remainder
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default()
+        .rsplit('@')
+        .next()
+        .unwrap_or_default();
+
+    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((host, suffix)) = bracketed.split_once(']') else {
+            return ("—".into(), "—".into());
+        };
+        let port = suffix
+            .strip_prefix(':')
+            .and_then(|value| value.parse::<u16>().ok())
+            .unwrap_or(if scheme == "https" { 443 } else { 80 });
+        (host.to_owned(), port)
+    } else if let Some((host, port)) = authority.rsplit_once(':') {
+        if let Ok(port) = port.parse::<u16>() {
+            (host.to_owned(), port)
+        } else {
+            (authority.to_owned(), if scheme == "https" { 443 } else { 80 })
+        }
+    } else {
+        (authority.to_owned(), if scheme == "https" { 443 } else { 80 })
+    };
+
+    if host.is_empty() {
+        return ("—".into(), "—".into());
+    }
+
+    let ip = (host.as_str(), port)
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut addresses| addresses.next())
+        .map(|address| address.ip().to_string())
+        .unwrap_or_else(|| "DNS lookup failed".into());
+
+    (host, ip)
 }

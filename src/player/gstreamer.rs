@@ -23,10 +23,7 @@ pub fn spawn_player() -> (Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHand
     let (command_tx, command_rx) = mpsc::channel();
     let (event_tx, event_rx) = mpsc::channel();
 
-    let worker = thread::Builder::new()
-        .name("cyberradio-audio".into())
-        .spawn(move || player_loop(command_rx, event_tx))
-        .expect("failed to spawn audio worker");
+    let worker = thread::spawn(move || player_loop(command_rx, event_tx));
 
     (command_tx, event_rx, worker)
 }

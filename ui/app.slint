@@ -1,129 +1,436 @@
-import { Button } from "std-widgets.slint";
+component FlatButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 38px;
+    background: active ? #176b49 : #263746;
+    border-width: 1px;
+    border-color: active ? #4bd28a : #526575;
+
+    Text {
+        text: root.label;
+        color: #f4f8fb;
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export struct StationItem {
+    id: string,
+    name: string,
+    number: string,
+}
 
 export component MainWindow inherits Window {
     title: "CyberRadio";
-    width: 720px;
+    width: 800px;
     height: 480px;
     background: #101820;
 
+    in property <[StationItem]> stations;
+    in-out property <bool> manage-mode: false;
     in-out property <string> current-station: "No station selected";
+    in-out property <string> station-number: "--";
     in-out property <string> connection-status: "Select a station";
+    in-out property <string> track-artist: "—";
+    in-out property <string> track-title: "No stream metadata";
+    in-out property <string> stream-host: "—";
+    in-out property <string> stream-ip: "—";
+    in-out property <string> server-location: "Not available";
+    in-out property <string> buffer-status: "—";
+    in-out property <string> edit-name: "";
+    in-out property <string> edit-url: "";
+    in-out property <string> management-status: "Edit your station presets";
 
     callback play-requested();
     callback pause-requested();
     callback resume-requested();
     callback stop-requested();
     callback station-selected(string);
+    callback manage-requested();
+    callback back-requested();
+    callback new-station-requested();
+    callback edit-station-requested(string);
+    callback save-station-requested(string, string);
+    callback delete-station-requested(string);
 
     VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
+        padding: 14px;
+        spacing: 10px;
 
         HorizontalLayout {
+            height: 34px;
             alignment: center;
 
             Text {
                 text: "CYBERRADIO";
-                color: #e2e8f0;
-                font-size: 24px;
+                color: #f4f8fb;
+                font-size: 23px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: "NETWORK TUNER";
+                color: #72d99a;
+                font-size: 11px;
                 font-weight: 700;
+                vertical-alignment: center;
             }
 
             Rectangle { background: transparent; }
 
-            Text {
-                text: "INTERNET RADIO";
-                color: #64748b;
-                font-size: 11px;
+            if !root.manage-mode: FlatButton {
+                width: 118px;
+                label: "STATION SETUP";
+                clicked => { root.manage-requested(); }
+            }
+
+            if root.manage-mode: FlatButton {
+                width: 118px;
+                label: "BACK TO TUNER";
+                clicked => { root.back-requested(); }
+            }
+        }
+
+        if !root.manage-mode: HorizontalLayout {
+            spacing: 10px;
+
+            Rectangle {
+                width: 220px;
+                background: #1b2934;
+                border-width: 1px;
+                border-color: #405362;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 9px;
+                    spacing: 6px;
+
+                    Text {
+                        text: "PRESET STATIONS";
+                        color: #a9bac6;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    for station in root.stations: Rectangle {
+                        height: 36px;
+                        background: #263746;
+                        border-width: 1px;
+                        border-color: #526575;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            alignment: center;
+                            spacing: 8px;
+
+                            Text {
+                                text: station.number;
+                                color: #72d99a;
+                                font-size: 13px;
+                                font-weight: 800;
+                            }
+
+                            Text {
+                                text: station.name;
+                                color: #f4f8fb;
+                                font-size: 13px;
+                                overflow: elide;
+                            }
+                        }
+
+                        TouchArea {
+                            clicked => { root.station-selected(station.id); }
+                        }
+                    }
+
+                    Rectangle { background: transparent; }
+                    Text {
+                        text: "Select a preset, then press PLAY";
+                        color: #8fa1ae;
+                        font-size: 10px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Rectangle {
+                background: #07130f;
+                border-width: 2px;
+                border-color: #315c45;
+
+                VerticalLayout {
+                    padding: 13px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        Text {
+                            text: "NOW PLAYING";
+                            color: #72d99a;
+                            font-size: 11px;
+                            font-weight: 700;
+                        }
+                        Rectangle { background: transparent; }
+                        Text {
+                            text: "PRESET " + root.station-number;
+                            color: #72d99a;
+                            font-size: 11px;
+                            font-weight: 700;
+                        }
+                    }
+
+                    Text {
+                        text: root.current-station;
+                        color: #baffce;
+                        font-size: 27px;
+                        font-weight: 800;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.track-artist;
+                        color: #e0f8e8;
+                        font-size: 17px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.track-title;
+                        color: #a7cbb4;
+                        font-size: 15px;
+                        overflow: elide;
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: #315c45;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            Text { text: "STREAM HOST"; color: #72d99a; font-size: 10px; }
+                            Text { text: root.stream-host; color: #e0f8e8; font-size: 13px; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            Text { text: "SERVER IP"; color: #72d99a; font-size: 10px; }
+                            Text { text: root.stream-ip; color: #e0f8e8; font-size: 13px; overflow: elide; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            Text { text: "SERVER LOCATION"; color: #72d99a; font-size: 10px; }
+                            Text { text: root.server-location; color: #e0f8e8; font-size: 12px; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            Text { text: "BUFFER"; color: #72d99a; font-size: 10px; }
+                            Text { text: root.buffer-status; color: #e0f8e8; font-size: 13px; }
+                        }
+                    }
+
+                    Rectangle { background: transparent; }
+                    Text {
+                        text: root.connection-status;
+                        color: #72d99a;
+                        font-size: 12px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        if !root.manage-mode: HorizontalLayout {
+            height: 48px;
+            spacing: 8px;
+
+            FlatButton {
+                width: 150px;
+                label: "PLAY";
+                active: true;
+                clicked => { root.play-requested(); }
+            }
+            FlatButton {
+                width: 150px;
+                label: "PAUSE";
+                clicked => { root.pause-requested(); }
+            }
+            FlatButton {
+                width: 150px;
+                label: "RESUME";
+                clicked => { root.resume-requested(); }
+            }
+            FlatButton {
+                width: 150px;
+                label: "STOP";
+                clicked => { root.stop-requested(); }
+            }
+            Rectangle { background: transparent; }
+        }
+
+        if root.manage-mode: HorizontalLayout {
+            spacing: 10px;
+
+            Rectangle {
+                width: 390px;
+                background: #1b2934;
+                border-width: 1px;
+                border-color: #405362;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 9px;
+                    spacing: 5px;
+
+                    Text {
+                        text: "SAVED STATIONS";
+                        color: #a9bac6;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    for station in root.stations: HorizontalLayout {
+                        height: 35px;
+                        spacing: 5px;
+
+                        Text {
+                            text: station.number;
+                            width: 25px;
+                            color: #72d99a;
+                            font-size: 13px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: station.name;
+                            color: #f4f8fb;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { background: transparent; }
+                        FlatButton {
+                            width: 62px;
+                            label: "EDIT";
+                            clicked => { root.edit-station-requested(station.id); }
+                        }
+                        FlatButton {
+                            width: 62px;
+                            label: "DELETE";
+                            clicked => { root.delete-station-requested(station.id); }
+                        }
+                    }
+
+                    Rectangle { background: transparent; }
+                    FlatButton {
+                        height: 40px;
+                        label: "+ ADD STATION";
+                        clicked => { root.new-station-requested(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: #1b2934;
+                border-width: 1px;
+                border-color: #405362;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 7px;
+
+                    Text {
+                        text: "STATION DETAILS";
+                        color: #a9bac6;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    Text { text: "NAME"; color: #72d99a; font-size: 10px; }
+                    Rectangle {
+                        height: 38px;
+                        background: #0d1720;
+                        border-width: 1px;
+                        border-color: #526575;
+                        TextInput {
+                            x: 8px;
+                            y: 4px;
+                            width: parent.width - 16px;
+                            height: parent.height - 8px;
+                            text <=> root.edit-name;
+                            color: #f4f8fb;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text { text: "STREAM URL"; color: #72d99a; font-size: 10px; }
+                    Rectangle {
+                        height: 54px;
+                        background: #0d1720;
+                        border-width: 1px;
+                        border-color: #526575;
+                        TextInput {
+                            x: 8px;
+                            y: 4px;
+                            width: parent.width - 16px;
+                            height: parent.height - 8px;
+                            text <=> root.edit-url;
+                            color: #f4f8fb;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: "HTTP and HTTPS streams are supported.";
+                        color: #8fa1ae;
+                        font-size: 10px;
+                    }
+
+                    FlatButton {
+                        height: 42px;
+                        label: "SAVE STATION";
+                        active: true;
+                        clicked => { root.save-station-requested(root.edit-name, root.edit-url); }
+                    }
+
+                    Text {
+                        text: root.management-status;
+                        color: #72d99a;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { background: transparent; }
+                }
             }
         }
 
         Rectangle {
-            background: #1e293b;
-            border-radius: 10px;
-            height: 120px;
-
-            VerticalLayout {
-                padding: 16px;
-                spacing: 8px;
-
-                Text {
-                    text: "NOW PLAYING";
-                    color: #94a3b8;
-                    font-size: 11px;
-                }
-
-                Text {
-                    text: root.current-station;
-                    color: #f8fafc;
-                    font-size: 26px;
-                    font-weight: 700;
-                }
-
-                Text {
-                    text: root.connection-status;
-                    color: #94a3b8;
-                    font-size: 12px;
-                }
-            }
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            spacing: 12px;
-
-            Button {
-                text: "Play";
-                clicked => { root.play-requested(); }
-            }
-
-            Button {
-                text: "Pause";
-                clicked => { root.pause-requested(); }
-            }
-
-            Button {
-                text: "Resume";
-                clicked => { root.resume-requested(); }
-            }
-
-            Button {
-                text: "Stop";
-                clicked => { root.stop-requested(); }
-            }
+            height: 1px;
+            background: #405362;
         }
 
         Text {
-            text: "STATIONS";
-            color: #94a3b8;
-            font-size: 12px;
-            font-weight: 700;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-
-            Button {
-                text: "Radio Paradise";
-                clicked => { root.station-selected("radio-paradise"); }
-            }
-
-            Button {
-                text: "SomaFM Groove Salad";
-                clicked => { root.station-selected("soma-groove"); }
-            }
-
-            Button {
-                text: "BBC Radio 6";
-                clicked => { root.station-selected("bbc-6"); }
-            }
-        }
-
-        Rectangle { background: transparent; }
-
-        Text {
-            text: "CYBERRADIO | LOCAL AUDIO PLAYER";
-            color: #475569;
+            text: root.manage-mode
+                ? "CYBERRADIO  /  PRESET MANAGEMENT"
+                : "CYBERRADIO  /  INTERNET STREAM RECEIVER";
+            color: #718391;
             font-size: 10px;
             horizontal-alignment: center;
         }

@@ -195,7 +195,7 @@ fn write_player_event(stream: &mut UnixStream, event: PlayerEvent) -> io::Result
 }
 
 fn clean(value: &str) -> String {
-    value.replace(['\t', '\n', '\r'], " ")
+    value.replace("\t", " ").replace("\n", " ").replace("\r", " ")
 }
 
 pub(crate) fn socket_path() -> Result<PathBuf, Box<dyn Error>> {

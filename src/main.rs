@@ -167,14 +167,17 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
     let manage_ui = ui.as_weak();
     ui.on_manage_requested(move || {
         if let Some(ui) = manage_ui.upgrade() {
+            ui.set_focus_index(0);
             ui.set_manage_mode(true);
             ui.set_management_status("Edit your station presets".into());
         }
     });
 
     let back_ui = ui.as_weak();
+    let back_station_count = Rc::clone(&station_list);
     ui.on_back_requested(move || {
         if let Some(ui) = back_ui.upgrade() {
+            ui.set_focus_index(back_station_count.borrow().len() as i32 + 4);
             ui.set_manage_mode(false);
         }
     });

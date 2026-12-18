@@ -31,7 +31,7 @@ pub fn connect_player() -> io::Result<(Sender<PlayerCommand>, Receiver<PlayerEve
             )));
         }
     };
-    stream.write_all(b"HELLO\\n")?;
+    stream.write_all(b"HELLO\n")?;
     stream.flush()?;
     let reader_stream = stream.try_clone()?;
     let writer_stream = stream;

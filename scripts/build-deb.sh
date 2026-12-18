@@ -12,10 +12,13 @@ for command in cargo dpkg-deb dpkg; do
 done
 
 ARCH="$(dpkg --print-architecture)"
-if [[ "$ARCH" != "amd64" ]]; then
-    echo "This first package build targets Crostini amd64; detected: $ARCH" >&2
-    exit 1
-fi
+case "$ARCH" in
+    amd64|arm64) ;;
+    *)
+        echo "Unsupported Debian architecture for this first package: $ARCH" >&2
+        exit 1
+        ;;
+esac
 
 VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
 if [[ -z "$VERSION" ]]; then

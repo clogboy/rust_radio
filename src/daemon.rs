@@ -34,6 +34,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     listener.set_nonblocking(true)?;
 
     let (player_tx, player_events, player_worker) = spawn_player();
+    match player_events.recv_timeout(Duration::from_secs(5)) {
+        Ok(PlayerEvent::Status { station: None, .. }) => {}
+        Ok(PlayerEvent::Error { message, .. }) => {
+            let _ = player_worker.join();
+            let _ = fs::remove_file(&socket_path);
+            return Err(io::Error::other(message).into());
+        }
+        Ok(_) => {}
+        Err(error) => {
+            let _ = player_tx.send(PlayerCommand::Shutdown);
+            let _ = player_worker.join();
+            let _ = fs::remove_file(&socket_path);
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("Audio engine did not initialize: {error}"),
+            )
+            .into());
+        }
+    }
     let (input_tx, input_rx) = mpsc::channel();
     let mut client_writer: Option<UnixStream> = None;
     let mut client_reader_stream: Option<UnixStream> = None;
@@ -44,6 +63,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     println!("CyberRadio daemon listening on {}", socket_path.display());
 
     while running {
+        if player_worker.is_finished() {
+            return Err(io::Error::other("Audio worker stopped unexpectedly").into());
+        }
+
         match listener.accept() {
             Ok((stream, _)) => {
                 stream.set_read_timeout(Some(Duration::from_secs(2)))?;

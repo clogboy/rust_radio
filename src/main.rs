@@ -1,4 +1,5 @@
 mod core;
+mod daemon;
 mod player;
 
 use crate::core::{
@@ -29,9 +30,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [] => print_help(),
         [command] if command == "ui" => run_ui()?,
-        [command] if command == "daemon" => {
-            return Err(io::Error::other("Daemon IPC is not implemented yet.").into());
-        }
+        [command] if command == "daemon" => daemon::run()?,
+        [command] if command == "stop-daemon" => daemon::stop()?,
         [command, uri] if command == "play-url" => play_url(uri)?,
         [uri] if uri.starts_with("http://") || uri.starts_with("https://") => play_url(uri)?,
         _ => print_help(),
@@ -47,12 +47,13 @@ fn print_help() {
     println!("  cyberradio ui");
     println!("  cyberradio play-url <stream-url>");
     println!("  cyberradio daemon");
+    println!("  cyberradio stop-daemon");
 }
 
 fn run_ui() -> Result<(), Box<dyn Error>> {
     let station_list = Rc::new(RefCell::new(load_stations()?));
     let ui = MainWindow::new()?;
-    let (command_tx, event_rx, worker) = spawn_player();
+    let (command_tx, event_rx, worker) = player::ipc::connect_player()?;
     let selected_station: Rc<RefCell<Option<Station>>> = Rc::new(RefCell::new(None));
     let editing_station_id: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 

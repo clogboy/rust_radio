@@ -8,8 +8,7 @@ use std::time::Duration;
 #[derive(Debug)]
 pub enum PlayerCommand {
     Play { uri: String, station: String },
-    Pause,
-    Resume,
+    Toggle { uri: String, station: String },
     Stop,
     Shutdown,
 }
@@ -18,6 +17,7 @@ pub enum PlayerCommand {
 pub enum PlayerEvent {
     Status { station: Option<String>, status: String },
     Error { station: Option<String>, message: String },
+    Metadata { artist: String, title: String },
 }
 
 pub fn spawn_player() -> (Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHandle<()>) {
@@ -37,9 +37,14 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
         });
         return;
     }
+    let _ = event_tx.send(PlayerEvent::Status {
+        station: None,
+        status: "Audio engine ready".into(),
+    });
 
     let mut pipeline: Option<gst::Element> = None;
     let mut current_station: Option<String> = None;
+    let mut desired_playing = false;
     let mut running = true;
 
     while running {
@@ -49,6 +54,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                     let _ = old_pipeline.set_state(gst::State::Null);
                 }
                 current_station = Some(station);
+                desired_playing = true;
+
 
                 match start_pipeline(&uri) {
                     Ok(new_pipeline) => {
@@ -59,6 +66,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         });
                     }
                     Err(message) => {
+                        desired_playing = false;
                         let _ = event_tx.send(PlayerEvent::Error {
                             station: current_station.clone(),
                             message,
@@ -66,43 +74,56 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                     }
                 }
             }
-            Ok(PlayerCommand::Pause) => {
+            Ok(PlayerCommand::Toggle { uri, station }) => {
                 if let Some(active_pipeline) = pipeline.as_ref() {
-                    match active_pipeline.set_state(gst::State::Paused) {
+                    let was_playing = desired_playing;
+                    desired_playing = !desired_playing;
+                    let target_state = if desired_playing {
+                        gst::State::Playing
+                    } else {
+                        gst::State::Paused
+                    };
+
+                    match active_pipeline.set_state(target_state) {
                         Ok(_) => {
+                            let status = if desired_playing { "Resuming…" } else { "Pausing…" };
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
-                                status: "Pausing…".into(),
+                                status: status.into(),
                             });
                         }
                         Err(error) => {
+                            desired_playing = was_playing;
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
-                                message: format!("Could not pause playback: {error}"),
+                                message: format!("Could not toggle playback: {error}"),
                             });
                         }
                     }
-                }
-            }
-            Ok(PlayerCommand::Resume) => {
-                if let Some(active_pipeline) = pipeline.as_ref() {
-                    match active_pipeline.set_state(gst::State::Playing) {
-                        Ok(_) => {
+                } else {
+                    current_station = Some(station);
+                    desired_playing = true;
+
+                    match start_pipeline(&uri) {
+                        Ok(new_pipeline) => {
+                            pipeline = Some(new_pipeline);
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
-                                status: "Resuming…".into(),
+                                status: "Connecting…".into(),
                             });
                         }
-                        Err(error) => {
+                        Err(message) => {
+                            desired_playing = false;
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
-                                message: format!("Could not resume playback: {error}"),
+                                message,
                             });
                         }
                     }
                 }
             }
             Ok(PlayerCommand::Stop) => {
+                desired_playing = false;
                 if let Some(active_pipeline) = pipeline.take() {
                     let _ = active_pipeline.set_state(gst::State::Null);
                 }
@@ -116,6 +137,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
             Err(mpsc::RecvTimeoutError::Disconnected) => running = false,
         }
 
+        let mut remove_pipeline = false;
+
         if let Some(active_pipeline) = pipeline.as_ref() {
             if let Some(bus) = active_pipeline.bus() {
                 if let Some(message) = bus.timed_pop_filtered(
@@ -124,6 +147,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         gst::MessageType::Error,
                         gst::MessageType::Eos,
                         gst::MessageType::StateChanged,
+                        gst::MessageType::Tag,
+                        gst::MessageType::Buffering,
                     ],
                 ) {
                     match message.view() {
@@ -134,7 +159,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                                 details.push_str(&debug);
                             }
                             let _ = active_pipeline.set_state(gst::State::Null);
-                            pipeline = None;
+                            remove_pipeline = true;
+                            desired_playing = false;
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
                                 message: details,
@@ -142,7 +168,8 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         }
                         gst::MessageView::Eos(..) => {
                             let _ = active_pipeline.set_state(gst::State::Null);
-                            pipeline = None;
+                            remove_pipeline = true;
+                            desired_playing = false;
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
                                 status: "Stream ended".into(),
@@ -168,10 +195,42 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                                 }
                             }
                         }
+                        gst::MessageView::Tag(tag) => {
+                            let tags = tag.tags();
+                            let artist = tags
+                                .get::<gst::tags::Artist>()
+                                .map(|value| value.get().to_string())
+                                .unwrap_or_default();
+                            let title = tags
+                                .get::<gst::tags::Title>()
+                                .map(|value| value.get().to_string())
+                                .unwrap_or_default();
+
+                            if !artist.is_empty() || !title.is_empty() {
+                                let _ = event_tx.send(PlayerEvent::Metadata { artist, title });
+                            }
+                        }
+                        gst::MessageView::Buffering(buffering) => {
+                            let percent = buffering.percent();
+
+                            if desired_playing && percent < 100 {
+                                let _ = active_pipeline.set_state(gst::State::Paused);
+                                let _ = event_tx.send(PlayerEvent::Status {
+                                    station: current_station.clone(),
+                                    status: "Buffering…".into(),
+                                });
+                            } else if desired_playing && percent == 100 {
+                                let _ = active_pipeline.set_state(gst::State::Playing);
+                            }
+                        }
                         _ => {}
                     }
                 }
             }
+        }
+
+        if remove_pipeline {
+            pipeline = None;
         }
     }
 
@@ -180,7 +239,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
     }
     let _ = event_tx.send(PlayerEvent::Status {
         station: current_station,
-        status: "Audio engine stopped".into(),
+        status: "Audio worker stopped".into(),
     });
 }
 
@@ -194,8 +253,10 @@ fn start_pipeline(uri: &str) -> Result<gst::Element, String> {
         .map_err(|error| format!("Could not create GStreamer playbin: {error}"))?;
 
     player.set_property("uri", uri);
-    player.set_state(gst::State::Playing)
+    player
+        .set_state(gst::State::Playing)
         .map_err(|error| format!("Could not start stream: {error}"))?;
 
     Ok(player)
 }
+

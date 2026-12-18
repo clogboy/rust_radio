@@ -1,131 +1,420 @@
-import { Button } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+component FlatButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 38px;
+    background: active ? #176b49 : #263746;
+    border-width: 1px;
+    border-color: active ? #4bd28a : #526575;
+
+    Text {
+        text: root.label;
+        color: #f4f8fb;
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export struct StationItem {
+    id: string,
+    name: string,
+    number: string,
+}
 
 export component MainWindow inherits Window {
     title: "CyberRadio";
-    width: 720px;
+    width: 800px;
     height: 480px;
     background: #101820;
 
+    in property <[StationItem]> stations;
+    in-out property <bool> manage-mode: false;
     in-out property <string> current-station: "No station selected";
+    in-out property <string> station-number: "--";
     in-out property <string> connection-status: "Select a station";
+    in-out property <string> track-artist: "—";
+    in-out property <string> track-title: "No stream metadata";
+    in-out property <string> edit-name: "";
+    in-out property <string> edit-url: "";
+    in-out property <string> management-status: "Edit your station presets";
+    in-out property <int> focus-index: 0;
+    in-out property <length> preset-scroll-y: 0px;
 
-    callback play-requested();
-    callback pause-requested();
-    callback resume-requested();
-    callback stop-requested();
+    forward-focus: keyboard-focus;
+
     callback station-selected(string);
+    callback manage-requested();
+    callback back-requested();
+    callback new-station-requested();
+    callback edit-station-requested(string);
+    callback save-station-requested(string, string);
+    callback delete-station-requested(string);
+
+    keyboard-focus := FocusScope {
+        key-pressed(event) => {
+            if (!root.manage-mode) {
+                let station-count = root.stations.length;
+                if (event.text == Key.RightArrow) {
+                    if (root.focus-index < station-count) {
+                        if (Math.mod(root.focus-index, 2) == 0 && root.focus-index + 1 < station-count) { root.focus-index += 1; }
+                    }
+                } else if (event.text == Key.LeftArrow) {
+                    if (root.focus-index < station-count) {
+                        if (Math.mod(root.focus-index, 2) == 1) { root.focus-index -= 1; }
+                    }
+                } else if (event.text == Key.DownArrow) {
+                    if (root.focus-index < station-count) {
+                        if (root.focus-index + 2 < station-count) { root.focus-index += 2; }
+                        else { root.focus-index = station-count; }
+                    }
+                } else if (event.text == Key.UpArrow) {
+                    if (root.focus-index < station-count) {
+                        if (root.focus-index >= 2) { root.focus-index -= 2; }
+                    } else if (root.focus-index == station-count && station-count > 0) { root.focus-index = station-count - 1; }
+                } else if (event.text == Key.Return) {
+                    if (root.focus-index < station-count) { root.station-selected(root.stations[root.focus-index].id); }
+                    else if (root.focus-index == station-count) { root.manage-requested(); }
+                }
+                if (root.focus-index < station-count) {
+                    let row-top = (root.focus-index / 2) * 46px;
+                    let row-bottom = row-top + 40px;
+                    if (row-bottom + root.preset-scroll-y > 174px) {
+                        root.preset-scroll-y = 174px - row-bottom;
+                    } else if (row-top + root.preset-scroll-y < 0px) { root.preset-scroll-y = -row-top; }
+                }
+                accept
+            } else {
+                let station-count = root.stations.length;
+                let add-index = station-count * 2 + 1;
+                let save-index = station-count * 2 + 2;
+
+                if (event.text == Key.Escape) {
+                    root.back-requested();
+                } else if (event.text == Key.RightArrow) {
+                    if (root.focus-index == 0) {
+                        if (station-count > 0) { root.focus-index = 1; }
+                        else { root.focus-index = add-index; }
+                    } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (Math.mod(root.focus-index, 2) == 1) { root.focus-index += 1; }
+                    } else if (root.focus-index == add-index) {
+                        root.focus-index = save-index;
+                    }
+                } else if (event.text == Key.LeftArrow) {
+                    if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (Math.mod(root.focus-index, 2) == 0) { root.focus-index -= 1; }
+                    } else if (root.focus-index == save-index) {
+                        root.focus-index = add-index;
+                    }
+                } else if (event.text == Key.DownArrow) {
+                    if (root.focus-index == 0) {
+                        if (station-count > 0) { root.focus-index = 1; }
+                        else { root.focus-index = add-index; }
+                    } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (root.focus-index + 2 <= station-count * 2) { root.focus-index += 2; }
+                        else { root.focus-index = add-index; }
+                    } else if (root.focus-index == add-index) {
+                        root.focus-index = save-index;
+                    }
+                } else if (event.text == Key.UpArrow) {
+                    if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (root.focus-index > 2) { root.focus-index -= 2; }
+                        else { root.focus-index = 0; }
+                    } else if (root.focus-index == add-index || root.focus-index == save-index) {
+                        if (station-count > 0) { root.focus-index = station-count * 2; }
+                        else { root.focus-index = 0; }
+                    }
+                } else if (event.text == Key.Return) {
+                    if (root.focus-index == 0) {
+                        root.back-requested();
+                    } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        let station-index = (root.focus-index - 1) / 2;
+                        if (Math.mod(root.focus-index, 2) == 1) {
+                            root.edit-station-requested(root.stations[station-index].id);
+                        } else {
+                            root.delete-station-requested(root.stations[station-index].id);
+                        }
+                    } else if (root.focus-index == add-index) {
+                        root.new-station-requested();
+                    } else if (root.focus-index == save-index) {
+                        root.save-station-requested(root.edit-name, root.edit-url);
+                    }
+                }
+                accept
+            }
+        }
 
     VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
+        padding: 14px;
+        spacing: 10px;
 
         HorizontalLayout {
+            height: 34px;
             alignment: center;
 
             Text {
                 text: "CYBERRADIO";
-                color: #e2e8f0;
-                font-size: 24px;
+                color: #f4f8fb;
+                font-size: 23px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: "NETWORK TUNER";
+                color: #72d99a;
+                font-size: 11px;
                 font-weight: 700;
+                vertical-alignment: center;
             }
 
             Rectangle { background: transparent; }
 
-            Text {
-                text: "INTERNET RADIO";
-                color: #64748b;
-                font-size: 11px;
+            if !root.manage-mode: FlatButton {
+                width: 118px;
+                label: "STATION SETUP";
+                active: root.focus-index == root.stations.length;
+                clicked => { root.manage-requested(); }
+            }
+
+            if root.manage-mode: FlatButton {
+                width: 118px;
+                label: "BACK TO TUNER";
+                active: root.focus-index == 0;
+                clicked => { root.focus-index = 0; root.back-requested(); }
+            }
+        }
+
+        if !root.manage-mode: VerticalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 150px;
+                background: #07130f;
+                border-width: 2px;
+                border-color: #315c45;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 5px;
+                    HorizontalLayout {
+                        Text { text: "NOW PLAYING"; color: #72d99a; font-size: 11px; font-weight: 700; }
+                        Rectangle { background: transparent; }
+                        Text { text: "PRESET " + root.station-number; color: #72d99a; font-size: 11px; font-weight: 700; }
+                    }
+                    Text { text: root.current-station; color: #baffce; font-size: 27px; font-weight: 800; overflow: elide; }
+                    Text { text: root.track-artist; color: #e0f8e8; font-size: 17px; font-weight: 600; overflow: elide; }
+                    Text { text: root.track-title; color: #a7cbb4; font-size: 15px; overflow: elide; }
+                    Rectangle { background: transparent; }
+                    Text { text: root.connection-status; color: #72d99a; font-size: 12px; font-weight: 700; overflow: elide; }
+                }
+            }
+            HorizontalLayout {
+                height: 22px;
+                alignment: center;
+                Text { text: "PRESET STATIONS"; color: #a9bac6; font-size: 11px; font-weight: 700; }
+                Rectangle { background: transparent; }
+                Text { text: "ARROWS TO NAVIGATE  ·  ENTER / CLICK TO TOGGLE"; color: #718391; font-size: 9px; }
+            }
+            ScrollView {
+                height: 174px;
+                content-y <=> root.preset-scroll-y;
+                width: parent.width;
+                content-width: parent.width;
+                content-height: ((root.stations.length + 1) / 2) * 48px;
+                vertical-scrollbar-policy: as-needed;
+                horizontal-scrollbar-policy: always-off;
+                GridLayout {
+                    width: parent.width;
+                    spacing: 8px;
+                    for station[i] in root.stations: Rectangle {
+                        row: i / 2;
+                        col: Math.mod(i, 2);
+                        width: (parent.width - 8px) / 2;
+                        height: 40px;
+                        background: root.focus-index == i ? #176b49 : #263746;
+                        border-width: root.focus-index == i ? 2px : 1px;
+                        border-color: root.focus-index == i ? #4bd28a : #526575;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            alignment: center;
+                            spacing: 9px;
+                            Text { text: station.number; color: #72d99a; font-size: 13px; font-weight: 800; }
+                            Text { text: station.name; color: #f4f8fb; font-size: 13px; font-weight: root.focus-index == i ? 800 : 500; overflow: elide; }
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.focus-index = i;
+                                root.station-selected(station.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.manage-mode: HorizontalLayout {
+            spacing: 10px;
+
+            Rectangle {
+                width: 390px;
+                background: #1b2934;
+                border-width: 1px;
+                border-color: #405362;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 9px;
+                    spacing: 5px;
+
+                    Text {
+                        text: "SAVED STATIONS";
+                        color: #a9bac6;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    for station[i] in root.stations: HorizontalLayout {
+                        height: 35px;
+                        spacing: 5px;
+
+                        Text {
+                            text: station.number;
+                            width: 25px;
+                            color: #72d99a;
+                            font-size: 13px;
+                            font-weight: 800;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: station.name;
+                            color: #f4f8fb;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { background: transparent; }
+                        FlatButton {
+                            width: 62px;
+                            label: "EDIT";
+                            active: root.focus-index == i * 2 + 1;
+                            clicked => { root.focus-index = i * 2 + 1; root.edit-station-requested(station.id); }
+                        }
+                        FlatButton {
+                            width: 62px;
+                            label: "DELETE";
+                            active: root.focus-index == i * 2 + 2;
+                            clicked => { root.focus-index = i * 2 + 2; root.delete-station-requested(station.id); }
+                        }
+                    }
+
+                    Rectangle { background: transparent; }
+                    FlatButton {
+                        height: 40px;
+                        label: "+ ADD STATION";
+                        active: root.focus-index == root.stations.length * 2 + 1;
+                        clicked => { root.focus-index = root.stations.length * 2 + 1; root.new-station-requested(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                background: #1b2934;
+                border-width: 1px;
+                border-color: #405362;
+
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 7px;
+
+                    Text {
+                        text: "STATION DETAILS";
+                        color: #a9bac6;
+                        font-size: 11px;
+                        font-weight: 700;
+                    }
+
+                    Text { text: "NAME"; color: #72d99a; font-size: 10px; }
+                    Rectangle {
+                        height: 38px;
+                        background: #0d1720;
+                        border-width: 1px;
+                        border-color: #526575;
+                        TextInput {
+                            x: 8px;
+                            y: 4px;
+                            width: parent.width - 16px;
+                            height: parent.height - 8px;
+                            text <=> root.edit-name;
+                            color: #f4f8fb;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text { text: "STREAM URL"; color: #72d99a; font-size: 10px; }
+                    Rectangle {
+                        height: 54px;
+                        background: #0d1720;
+                        border-width: 1px;
+                        border-color: #526575;
+                        TextInput {
+                            x: 8px;
+                            y: 4px;
+                            width: parent.width - 16px;
+                            height: parent.height - 8px;
+                            text <=> root.edit-url;
+                            color: #f4f8fb;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: "HTTP and HTTPS streams are supported.";
+                        color: #8fa1ae;
+                        font-size: 10px;
+                    }
+
+                    FlatButton {
+                        height: 42px;
+                        label: "SAVE STATION";
+                        active: root.focus-index == root.stations.length * 2 + 2;
+                        clicked => { root.focus-index = root.stations.length * 2 + 2; root.save-station-requested(root.edit-name, root.edit-url); }
+                    }
+
+                    Text {
+                        text: root.management-status;
+                        color: #72d99a;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+
+                    Rectangle { background: transparent; }
+                }
             }
         }
 
         Rectangle {
-            background: #1e293b;
-            border-radius: 10px;
-            height: 120px;
-
-            VerticalLayout {
-                padding: 16px;
-                spacing: 8px;
-
-                Text {
-                    text: "NOW PLAYING";
-                    color: #94a3b8;
-                    font-size: 11px;
-                }
-
-                Text {
-                    text: root.current-station;
-                    color: #f8fafc;
-                    font-size: 26px;
-                    font-weight: 700;
-                }
-
-                Text {
-                    text: root.connection-status;
-                    color: #94a3b8;
-                    font-size: 12px;
-                }
-            }
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            spacing: 12px;
-
-            Button {
-                text: "Play";
-                clicked => { root.play-requested(); }
-            }
-
-            Button {
-                text: "Pause";
-                clicked => { root.pause-requested(); }
-            }
-
-            Button {
-                text: "Resume";
-                clicked => { root.resume-requested(); }
-            }
-
-            Button {
-                text: "Stop";
-                clicked => { root.stop-requested(); }
-            }
+            height: 1px;
+            background: #405362;
         }
 
         Text {
-            text: "STATIONS";
-            color: #94a3b8;
-            font-size: 12px;
-            font-weight: 700;
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-
-            Button {
-                text: "Radio Paradise";
-                clicked => { root.station-selected("radio-paradise"); }
-            }
-
-            Button {
-                text: "SomaFM Groove Salad";
-                clicked => { root.station-selected("soma-groove"); }
-            }
-
-            Button {
-                text: "BBC Radio 6";
-                clicked => { root.station-selected("bbc-6"); }
-            }
-        }
-
-        Rectangle { background: transparent; }
-
-        Text {
-            text: "CYBERRADIO | LOCAL AUDIO PLAYER";
-            color: #475569;
+            text: root.manage-mode
+                ? "CYBERRADIO  /  PRESET MANAGEMENT"
+                : "CYBERRADIO  /  INTERNET STREAM RECEIVER";
+            color: #718391;
             font-size: 10px;
             horizontal-alignment: center;
+        }
         }
     }
 }

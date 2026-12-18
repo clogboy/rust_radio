@@ -1,10 +1,13 @@
 mod core;
+mod daemon;
 mod player;
 
-use crate::core::{find_station, Station};
+use crate::core::{
+    create_station_id, find_station, load_stations, save_stations, Station,
+};
 use player::gstreamer::{spawn_player, PlayerCommand, PlayerEvent};
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, ModelRc};
 use std::cell::RefCell;
 use std::env;
 use std::error::Error;
@@ -27,9 +30,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [] => print_help(),
         [command] if command == "ui" => run_ui()?,
-        [command] if command == "daemon" => {
-            return Err(io::Error::other("Daemon IPC is not implemented yet.").into());
-        }
+        [command] if command == "daemon" => daemon::run()?,
+        [command] if command == "stop-daemon" => daemon::stop()?,
         [command, uri] if command == "play-url" => play_url(uri)?,
         [uri] if uri.starts_with("http://") || uri.starts_with("https://") => play_url(uri)?,
         _ => print_help(),
@@ -45,82 +47,227 @@ fn print_help() {
     println!("  cyberradio ui");
     println!("  cyberradio play-url <stream-url>");
     println!("  cyberradio daemon");
+    println!("  cyberradio stop-daemon");
 }
 
 fn run_ui() -> Result<(), Box<dyn Error>> {
+    let station_list = Rc::new(RefCell::new(load_stations()?));
     let ui = MainWindow::new()?;
-    let (command_tx, event_rx, worker) = spawn_player();
+    let (command_tx, event_rx, worker) = player::ipc::connect_player()?;
     let selected_station: Rc<RefCell<Option<Station>>> = Rc::new(RefCell::new(None));
+    let editing_station_id: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
-    let play_tx = command_tx.clone();
-    let play_station = Rc::clone(&selected_station);
-    let play_ui = ui.as_weak();
-    ui.on_play_requested(move || {
-        let Some(station) = *play_station.borrow() else {
-            if let Some(ui) = play_ui.upgrade() {
-                ui.set_connection_status("Select a station first".into());
-            }
-            return;
-        };
+    ui.set_stations(station_model(&station_list.borrow()));
 
-        if play_tx.send(PlayerCommand::Play {
-            uri: station.stream_url.to_owned(),
-            station: station.name.to_owned(),
-        }).is_err() {
-            if let Some(ui) = play_ui.upgrade() {
-                ui.set_connection_status("Audio engine is unavailable".into());
-            }
-        } else if let Some(ui) = play_ui.upgrade() {
-            ui.set_connection_status("Connecting…".into());
-        }
-    });
-
-    let pause_tx = command_tx.clone();
-    let pause_ui = ui.as_weak();
-    ui.on_pause_requested(move || {
-        if pause_tx.send(PlayerCommand::Pause).is_err() {
-            if let Some(ui) = pause_ui.upgrade() {
-                ui.set_connection_status("Audio engine is unavailable".into());
-            }
-        }
-    });
-
-
-    let resume_tx = command_tx.clone();
-    let resume_ui = ui.as_weak();
-    ui.on_resume_requested(move || {
-        if resume_tx.send(PlayerCommand::Resume).is_err() {
-            if let Some(ui) = resume_ui.upgrade() {
-                ui.set_connection_status("Audio engine is unavailable".into());
-            }
-        }
-    });
-
-    let stop_tx = command_tx.clone();
-    let stop_ui = ui.as_weak();
-    ui.on_stop_requested(move || {
-        if stop_tx.send(PlayerCommand::Stop).is_err() {
-            if let Some(ui) = stop_ui.upgrade() {
-                ui.set_connection_status("Audio engine is unavailable".into());
-            }
-        }
-    });
-
+    let select_station_list = Rc::clone(&station_list);
     let select_station = Rc::clone(&selected_station);
+    let select_tx = command_tx.clone();
     let select_ui = ui.as_weak();
     ui.on_station_selected(move |station_id| {
-        let station = find_station(station_id.as_str());
-        *select_station.borrow_mut() = station;
+        let station = find_station(&select_station_list.borrow(), station_id.as_str());
+        let was_selected = station.as_ref().is_some_and(|station| {
+            select_station
+                .borrow()
+                .as_ref()
+                .is_some_and(|selected| selected.id == station.id)
+        });
+        *select_station.borrow_mut() = station.clone();
 
         if let Some(ui) = select_ui.upgrade() {
             match station {
                 Some(station) => {
-                    ui.set_current_station(station.name.into());
-                    ui.set_connection_status("Ready".into());
+                    let number = select_station_list
+                        .borrow()
+                        .iter()
+                        .position(|item| item.id == station.id)
+                        .map(|index| index + 1)
+                        .unwrap_or_default();
+
+                    let command = if was_selected {
+                        PlayerCommand::Toggle {
+                            uri: station.stream_url.clone(),
+                            station: station.name.clone(),
+                        }
+                    } else {
+                        PlayerCommand::Play {
+                            uri: station.stream_url.clone(),
+                            station: station.name.clone(),
+                        }
+                    };
+
+                    if select_tx.send(command).is_ok() {
+                        ui.set_station_number(format!("{number:02}").into());
+                        ui.set_current_station(station.name.into());
+                        if !was_selected {
+                            ui.set_connection_status("Connecting…".into());
+                            ui.set_track_artist("—".into());
+                            ui.set_track_title("Waiting for stream metadata".into());
+                        }
+                    } else {
+                        ui.set_connection_status("Audio engine unavailable".into());
+                    }
                 }
-                None => {
-                    ui.set_current_station("Unknown station".into());
-                    ui.set_connection_status("Station not configured".into());
+                None => ui.set_connection_status("Station not found".into()),
+            }
+        }
+    });
+
+    let manage_ui = ui.as_weak();
+    ui.on_manage_requested(move || {
+        if let Some(ui) = manage_ui.upgrade() {
+            ui.set_focus_index(0);
+            ui.set_manage_mode(true);
+            ui.set_management_status("Edit your station presets".into());
+        }
+    });
+
+    let back_ui = ui.as_weak();
+    let back_station_count = Rc::clone(&station_list);
+    ui.on_back_requested(move || {
+        if let Some(ui) = back_ui.upgrade() {
+            ui.set_focus_index(back_station_count.borrow().len() as i32);
+            ui.set_manage_mode(false);
+        }
+    });
+
+    let new_edit_id = Rc::clone(&editing_station_id);
+    let new_ui = ui.as_weak();
+    ui.on_new_station_requested(move || {
+        *new_edit_id.borrow_mut() = None;
+        if let Some(ui) = new_ui.upgrade() {
+            ui.set_edit_name("".into());
+            ui.set_edit_url("".into());
+            ui.set_management_status("New station · enter name and stream URL".into());
+        }
+    });
+
+    let edit_station_list = Rc::clone(&station_list);
+    let edit_id = Rc::clone(&editing_station_id);
+    let edit_ui = ui.as_weak();
+    ui.on_edit_station_requested(move |station_id| {
+        let station = find_station(&edit_station_list.borrow(), station_id.as_str());
+        if let Some(station) = station {
+            *edit_id.borrow_mut() = Some(station.id);
+            if let Some(ui) = edit_ui.upgrade() {
+                ui.set_edit_name(station.name.into());
+                ui.set_edit_url(station.stream_url.into());
+                ui.set_management_status("Editing station".into());
+            }
+        }
+    });
+
+    let save_list = Rc::clone(&station_list);
+    let save_id = Rc::clone(&editing_station_id);
+    let save_selected = Rc::clone(&selected_station);
+    let save_ui = ui.as_weak();
+    ui.on_save_station_requested(move |name, stream_url| {
+        let name = name.trim().to_owned();
+        let stream_url = stream_url.trim().to_owned();
+
+        if name.is_empty() {
+            if let Some(ui) = save_ui.upgrade() {
+                ui.set_management_status("Station name is required".into());
+            }
+            return;
+        }
+        if !(stream_url.starts_with("http://") || stream_url.starts_with("https://")) {
+            if let Some(ui) = save_ui.upgrade() {
+                ui.set_management_status("Use an HTTP or HTTPS stream URL".into());
+            }
+            return;
+        }
+
+        let mut stations = save_list.borrow_mut();
+        if let Some(id) = save_id.borrow().clone() {
+            if let Some(station) = stations.iter_mut().find(|station| station.id == id) {
+                station.name = name;
+                station.stream_url = stream_url;
+            }
+        } else {
+            let id = create_station_id(&name, &stations);
+            stations.push(Station {
+                id,
+                name,
+                stream_url,
+            });
+        }
+
+        match save_stations(&stations) {
+            Ok(()) => {
+                if let Some(selected) = save_selected.borrow_mut().as_mut() {
+                    if let Some(updated) = stations.iter().find(|station| station.id == selected.id)
+                    {
+                        *selected = updated.clone();
+                    }
+                }
+                let selected_number = save_selected
+                    .borrow()
+                    .as_ref()
+                    .and_then(|selected| {
+                        stations
+                            .iter()
+                            .position(|station| station.id == selected.id)
+                            .map(|index| index + 1)
+                    });
+                if let Some(ui) = save_ui.upgrade() {
+                    ui.set_stations(station_model(&stations));
+                    ui.set_focus_index(0);
+                    if let Some(number) = selected_number {
+                        if let Some(selected) = save_selected.borrow().as_ref() {
+                            ui.set_current_station(selected.name.clone().into());
+                        }
+                        ui.set_station_number(format!("{number:02}").into());
+                    }
+                    ui.set_management_status("Station saved".into());
+                }
+            }
+            Err(error) => {
+                if let Some(ui) = save_ui.upgrade() {
+                    ui.set_management_status(format!("Could not save stations: {error}").into());
+                }
+            }
+        }
+    });
+
+    let delete_list = Rc::clone(&station_list);
+    let delete_id = Rc::clone(&selected_station);
+    let delete_tx = command_tx.clone();
+    let delete_ui = ui.as_weak();
+    ui.on_delete_station_requested(move |station_id| {
+        let mut stations = delete_list.borrow_mut();
+        stations.retain(|station| station.id != station_id.as_str());
+
+        match save_stations(&stations) {
+            Ok(()) => {
+                if delete_id
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|station| station.id == station_id.as_str())
+                {
+                    *delete_id.borrow_mut() = None;
+                    let _ = delete_tx.send(PlayerCommand::Stop);
+                }
+                let selected_number = delete_id.borrow().as_ref().and_then(|selected| {
+                    stations
+                        .iter()
+                        .position(|station| station.id == selected.id)
+                        .map(|index| index + 1)
+                });
+                if let Some(ui) = delete_ui.upgrade() {
+                    ui.set_stations(station_model(&stations));
+                    ui.set_focus_index(0);
+                    ui.set_management_status("Station deleted".into());
+                    if let Some(number) = selected_number {
+                        ui.set_station_number(format!("{number:02}").into());
+                    } else {
+                        ui.set_current_station("No station selected".into());
+                        ui.set_station_number("--".into());
+                    }
+                }
+            }
+            Err(error) => {
+                if let Some(ui) = delete_ui.upgrade() {
+                    ui.set_management_status(format!("Could not save station list: {error}").into());
                 }
             }
         }
@@ -147,6 +294,18 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                             }
                             ui.set_connection_status(format!("Playback error: {message}").into());
                         }
+                        PlayerEvent::Metadata { artist, title } => {
+                            ui.set_track_artist(if artist.is_empty() {
+                                "—".into()
+                            } else {
+                                artist.into()
+                            });
+                            ui.set_track_title(if title.is_empty() {
+                                "—".into()
+                            } else {
+                                title.into()
+                            });
+                        }
                     }
                 }
             }
@@ -161,6 +320,23 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 
     result?;
     Ok(())
+}
+
+fn station_model(stations: &[Station]) -> ModelRc<StationItem> {
+    let items = station_items(stations);
+    ModelRc::from(items.as_slice())
+}
+
+fn station_items(stations: &[Station]) -> Vec<StationItem> {
+    stations
+        .iter()
+        .enumerate()
+        .map(|(index, station)| StationItem {
+            id: station.id.clone().into(),
+            name: station.name.clone().into(),
+            number: format!("{:02}", index + 1).into(),
+        })
+        .collect()
 }
 
 fn play_url(uri: &str) -> Result<(), Box<dyn Error>> {
@@ -180,12 +356,18 @@ fn play_url(uri: &str) -> Result<(), Box<dyn Error>> {
 
     loop {
         match event_rx.recv() {
-            Ok(PlayerEvent::Status { status, .. }) => println!("{status}"),
+            Ok(PlayerEvent::Status { status, .. }) => {
+                println!("{status}");
+                if status == "Stream ended" {
+                    break;
+                }
+            }
             Ok(PlayerEvent::Error { message, .. }) => {
                 let _ = command_tx.send(PlayerCommand::Shutdown);
                 let _ = worker.join();
                 return Err(io::Error::other(message).into());
             }
+            Ok(PlayerEvent::Metadata { artist, title }) => println!("{artist} — {title}"),
             Err(_) => break,
         }
     }

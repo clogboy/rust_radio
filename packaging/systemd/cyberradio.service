@@ -1,0 +1,19 @@
+[Unit]
+Description=CyberRadio audio playback daemon
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/cyberradio daemon
+ExecStop=-/usr/bin/cyberradio stop-daemon
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+RuntimeDirectory=cyberradio
+RuntimeDirectoryMode=0700
+Environment=CYBERRADIO_SOCKET=%t/cyberradio/cyberradio.sock
+WorkingDirectory=%h
+
+[Install]
+WantedBy=default.target

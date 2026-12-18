@@ -5,7 +5,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
@@ -52,8 +52,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     spawn_client_reader(reader, input_tx.clone());
                     println!("UI client connected");
                 } else {
-                    // The UI is intentionally single-instance. Reject extra clients.
-                    drop(stream);
+                    // A second connection is reserved for administrative commands such as stop-daemon.
+                    spawn_control_reader(stream, input_tx.clone());
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
@@ -117,6 +117,16 @@ pub fn stop() -> Result<(), Box<dyn Error>> {
     stream.write_all(b"SHUTDOWN\n")?;
     stream.flush()?;
     Ok(())
+}
+
+fn spawn_control_reader(stream: UnixStream, sender: Sender<ClientInput>) {
+    thread::spawn(move || {
+        let mut line = String::new();
+        let mut reader = BufReader::new(stream);
+        if reader.read_line(&mut line).is_ok() && line.trim_end() == "SHUTDOWN" {
+            let _ = sender.send(ClientInput::Command(PlayerCommand::Shutdown));
+        }
+    });
 }
 
 fn spawn_client_reader(stream: UnixStream, sender: Sender<ClientInput>) {

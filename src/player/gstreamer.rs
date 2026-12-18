@@ -37,6 +37,10 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
         });
         return;
     }
+    let _ = event_tx.send(PlayerEvent::Status {
+        station: None,
+        status: "Audio engine ready".into(),
+    });
 
     let mut pipeline: Option<gst::Element> = None;
     let mut current_station: Option<String> = None;

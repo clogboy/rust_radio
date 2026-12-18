@@ -4,9 +4,33 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 pub fn connect_player() -> io::Result<(Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHandle<()>)> {
-    let mut stream = UnixStream::connect(socket_path().map_err(|error| io::Error::other(error.to_string()))?)?;
+    let path = socket_path().map_err(|error| io::Error::other(error.to_string()))?;
+    let mut last_error = None;
+    let mut connected = None;
+    for _ in 0..30 {
+        match UnixStream::connect(&path) {
+            Ok(stream) => {
+                connected = Some(stream);
+                break;
+            }
+            Err(error) => {
+                last_error = Some(error);
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    let mut stream = match connected {
+        Some(stream) => stream,
+        None => {
+            return Err(last_error.unwrap_or_else(|| io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Could not connect to CyberRadio daemon",
+            )));
+        }
+    };
     stream.write_all(b"HELLO\\n")?;
     stream.flush()?;
     let reader_stream = stream.try_clone()?;

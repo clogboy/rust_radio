@@ -1,6 +1,5 @@
 [Unit]
 Description=CyberRadio audio playback daemon
-After=default.target
 StartLimitIntervalSec=60
 StartLimitBurst=5
 

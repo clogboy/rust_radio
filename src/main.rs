@@ -263,6 +263,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                     });
                 if let Some(ui) = save_ui.upgrade() {
                     ui.set_stations(station_model(&stations));
+                    ui.set_focus_index(0);
                     if let Some(number) = selected_number {
                         if let Some(selected) = save_selected.borrow().as_ref() {
                             ui.set_current_station(selected.name.clone().into());
@@ -306,6 +307,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                 });
                 if let Some(ui) = delete_ui.upgrade() {
                     ui.set_stations(station_model(&stations));
+                    ui.set_focus_index(0);
                     ui.set_management_status("Station deleted".into());
                     if let Some(number) = selected_number {
                         ui.set_station_number(format!("{number:02}").into());

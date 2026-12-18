@@ -1,0 +1,9 @@
+Package: cyberradio
+Version: 0.1.0
+Section: sound
+Priority: optional
+Architecture: amd64
+Depends: libc6, libfontconfig1, libgstreamer1.0-0, libgstreamer-plugins-base1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-pulseaudio, libxkbcommon0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-xcb1, libxcb-shape0, libxcb-xfixes0
+Maintainer: CyberRadio Project
+Description: CyberRadio internet radio tuner
+ Background audio playback service and Slint-based tuner interface.

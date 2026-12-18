@@ -86,12 +86,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
 
         while let Ok(event) = player_events.try_recv() {
-            if let Some(writer) = client_writer.as_mut() {
-                if let Err(error) = write_player_event(writer, event) {
-                    eprintln!("UI client write failed: {error}");
-                    client_writer = None;
-                    client_reader_stream = None;
-                }
+            let write_result = client_writer
+                .as_mut()
+                .map(|writer| write_player_event(writer, event));
+            if let Some(Err(error)) = write_result {
+                eprintln!("UI client write failed: {error}");
+                client_writer = None;
+                client_reader_stream = None;
             }
         }
 

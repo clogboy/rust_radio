@@ -47,6 +47,7 @@ export component MainWindow inherits Window {
     in-out property <string> edit-url: "";
     in-out property <string> management-status: "Edit your station presets";
     in-out property <int> focus-index: 0;
+    in-out property <length> preset-scroll-y: 0px;
 
     forward-focus: keyboard-focus;
 
@@ -97,9 +98,9 @@ export component MainWindow inherits Window {
                 if (root.focus-index < station-count) {
                     let row-top = (root.focus-index / 2) * 46px;
                     let row-bottom = row-top + 40px;
-                    if (row-bottom + preset-scroll.content-y > preset-scroll.visible-height) {
-                        preset-scroll.content-y = preset-scroll.visible-height - row-bottom;
-                    } else if (row-top + preset-scroll.content-y < 0px) { preset-scroll.content-y = -row-top; }
+                    if (row-bottom + root.preset-scroll-y > 132px) {
+                        root.preset-scroll-y = 132px - row-bottom;
+                    } else if (row-top + root.preset-scroll-y < 0px) { root.preset-scroll-y = -row-top; }
                 }
                 accept
             } else {
@@ -240,8 +241,9 @@ export component MainWindow inherits Window {
                 Rectangle { background: transparent; }
                 Text { text: "ARROWS TO NAVIGATE  ·  ENTER TO PLAY"; color: #718391; font-size: 9px; }
             }
-            preset-scroll := ScrollView {
+            ScrollView {
                 height: 132px;
+                content-y <=> root.preset-scroll-y;
                 width: parent.width;
                 content-width: parent.width;
                 content-height: ((root.stations.length + 1) / 2) * 48px;

@@ -251,7 +251,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     width: parent.width;
                     spacing: 6px;
-                    for row_index in 0..((root.stations.length + 1) / 2): HorizontalLayout {
+                    for row_index in ((root.stations.length + 1) / 2): HorizontalLayout {
                         spacing: 8px;
                         for station[i] in root.stations: if (i / 2 == row_index) Rectangle {
                             width: (parent.width - 8px) / 2;

@@ -6,7 +6,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
 pub fn connect_player() -> io::Result<(Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHandle<()>)> {
-    let stream = UnixStream::connect(socket_path().map_err(|error| io::Error::other(error.to_string()))?)?;
+    let mut stream = UnixStream::connect(socket_path().map_err(|error| io::Error::other(error.to_string()))?)?;
+    stream.write_all(b"HELLO\\n")?;
+    stream.flush()?;
     let reader_stream = stream.try_clone()?;
     let writer_stream = stream;
 

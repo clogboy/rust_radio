@@ -89,6 +89,10 @@ fn read_events(stream: UnixStream, events: Sender<PlayerEvent>) {
             break;
         }
     }
+    let _ = events.send(PlayerEvent::Error {
+        station: None,
+        message: "Audio service disconnected".into(),
+    });
 }
 
 fn clean(value: &str) -> String {

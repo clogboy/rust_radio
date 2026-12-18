@@ -8,8 +8,7 @@ use std::time::Duration;
 #[derive(Debug)]
 pub enum PlayerCommand {
     Play { uri: String, station: String },
-    Pause,
-    Resume,
+    Toggle { uri: String, station: String },
     Stop,
     Shutdown,
 }
@@ -71,39 +70,49 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                     }
                 }
             }
-            Ok(PlayerCommand::Pause) => {
-                desired_playing = false;
+            Ok(PlayerCommand::Toggle { uri, station }) => {
                 if let Some(active_pipeline) = pipeline.as_ref() {
-                    match active_pipeline.set_state(gst::State::Paused) {
+                    let was_playing = desired_playing;
+                    desired_playing = !desired_playing;
+                    let target_state = if desired_playing {
+                        gst::State::Playing
+                    } else {
+                        gst::State::Paused
+                    };
+
+                    match active_pipeline.set_state(target_state) {
                         Ok(_) => {
+                            let status = if desired_playing { "Resuming…" } else { "Pausing…" };
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
-                                status: "Pausing…".into(),
+                                status: status.into(),
                             });
                         }
                         Err(error) => {
+                            desired_playing = was_playing;
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
-                                message: format!("Could not pause playback: {error}"),
+                                message: format!("Could not toggle playback: {error}"),
                             });
                         }
                     }
-                }
-            }
-            Ok(PlayerCommand::Resume) => {
-                desired_playing = true;
-                if let Some(active_pipeline) = pipeline.as_ref() {
-                    match active_pipeline.set_state(gst::State::Playing) {
-                        Ok(_) => {
+                } else {
+                    current_station = Some(station);
+                    desired_playing = true;
+
+                    match start_pipeline(&uri) {
+                        Ok(new_pipeline) => {
+                            pipeline = Some(new_pipeline);
                             let _ = event_tx.send(PlayerEvent::Status {
                                 station: current_station.clone(),
-                                status: "Resuming…".into(),
+                                status: "Connecting…".into(),
                             });
                         }
-                        Err(error) => {
+                        Err(message) => {
+                            desired_playing = false;
                             let _ = event_tx.send(PlayerEvent::Error {
                                 station: current_station.clone(),
-                                message: format!("Could not resume playback: {error}"),
+                                message,
                             });
                         }
                     }

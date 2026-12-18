@@ -66,5 +66,5 @@ fn read_events(stream: UnixStream, events: Sender<PlayerEvent>) {
 }
 
 fn clean(value: &str) -> String {
-    value.replace(['\t', '\n', '\r'], " ")
+    value.replace("\t", " ").replace("\n", " ").replace("\r", " ")
 }

@@ -1,7 +1,6 @@
 use gst::prelude::*;
 use gstreamer as gst;
 
-use std::net::ToSocketAddrs;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -19,9 +18,7 @@ pub enum PlayerCommand {
 pub enum PlayerEvent {
     Status { station: Option<String>, status: String },
     Error { station: Option<String>, message: String },
-    StreamInfo { host: String, ip: String },
     Metadata { artist: String, title: String },
-    Buffering { percent: i32 },
 }
 
 pub fn spawn_player() -> (Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHandle<()>) {
@@ -56,8 +53,6 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                 current_station = Some(station);
                 desired_playing = true;
 
-                let (host, ip) = resolve_stream_host(&uri);
-                let _ = event_tx.send(PlayerEvent::StreamInfo { host, ip });
 
                 match start_pipeline(&uri) {
                     Ok(new_pipeline) => {
@@ -123,7 +118,6 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                     station: current_station.clone(),
                     status: "Stopped".into(),
                 });
-                let _ = event_tx.send(PlayerEvent::Buffering { percent: 0 });
             }
             Ok(PlayerCommand::Shutdown) => running = false,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -205,7 +199,6 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                         }
                         gst::MessageView::Buffering(buffering) => {
                             let percent = buffering.percent();
-                            let _ = event_tx.send(PlayerEvent::Buffering { percent });
 
                             if desired_playing && percent < 100 {
                                 let _ = active_pipeline.set_state(gst::State::Paused);
@@ -225,7 +218,6 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
 
         if remove_pipeline {
             pipeline = None;
-            let _ = event_tx.send(PlayerEvent::Buffering { percent: 0 });
         }
     }
 
@@ -255,48 +247,3 @@ fn start_pipeline(uri: &str) -> Result<gst::Element, String> {
     Ok(player)
 }
 
-fn resolve_stream_host(uri: &str) -> (String, String) {
-    let Some((scheme, remainder)) = uri.split_once("://") else {
-        return ("—".into(), "—".into());
-    };
-
-    let authority = remainder
-        .split(|character| matches!(character, '/' | '?' | '#'))
-        .next()
-        .unwrap_or_default()
-        .rsplit('@')
-        .next()
-        .unwrap_or_default();
-
-    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
-        let Some((host, suffix)) = bracketed.split_once(']') else {
-            return ("—".into(), "—".into());
-        };
-        let port = suffix
-            .strip_prefix(':')
-            .and_then(|value| value.parse::<u16>().ok())
-            .unwrap_or(if scheme == "https" { 443 } else { 80 });
-        (host.to_owned(), port)
-    } else if let Some((host, port)) = authority.rsplit_once(':') {
-        if let Ok(port) = port.parse::<u16>() {
-            (host.to_owned(), port)
-        } else {
-            (authority.to_owned(), if scheme == "https" { 443 } else { 80 })
-        }
-    } else {
-        (authority.to_owned(), if scheme == "https" { 443 } else { 80 })
-    };
-
-    if host.is_empty() {
-        return ("—".into(), "—".into());
-    }
-
-    let ip = (host.as_str(), port)
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut addresses| addresses.next())
-        .map(|address| address.ip().to_string())
-        .unwrap_or_else(|| "DNS lookup failed".into());
-
-    (host, ip)
-}

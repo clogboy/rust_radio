@@ -1,3 +1,5 @@
+import { ScrollView } from "std-widgets.slint";
+
 component FlatButton inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
@@ -48,6 +50,9 @@ export component MainWindow inherits Window {
     in-out property <string> edit-name: "";
     in-out property <string> edit-url: "";
     in-out property <string> management-status: "Edit your station presets";
+    in-out property <int> focus-index: 0;
+
+    forward-focus: keyboard-focus;
 
     callback play-requested();
     callback pause-requested();
@@ -60,6 +65,52 @@ export component MainWindow inherits Window {
     callback edit-station-requested(string);
     callback save-station-requested(string, string);
     callback delete-station-requested(string);
+
+    keyboard-focus := FocusScope {
+        key-pressed(event) => {
+            if (!root.manage-mode) {
+                let station-count = root.stations.length;
+                if (event.text == Key.RightArrow) {
+                    if (root.focus-index < station-count) {
+                        if (root.focus-index % 2 == 0 && root.focus-index + 1 < station-count) { root.focus-index += 1; }
+                    } else if (root.focus-index < station-count + 3) { root.focus-index += 1; }
+                } else if (event.text == Key.LeftArrow) {
+                    if (root.focus-index < station-count) {
+                        if (root.focus-index % 2 == 1) { root.focus-index -= 1; }
+                    } else if (root.focus-index > station-count && root.focus-index < station-count + 4) { root.focus-index -= 1; }
+                    else if (root.focus-index == station-count + 4) { root.focus-index = station-count + 3; }
+                } else if (event.text == Key.DownArrow) {
+                    if (root.focus-index < station-count) {
+                        if (root.focus-index + 2 < station-count) { root.focus-index += 2; }
+                        else { root.focus-index = station-count; }
+                    } else if (root.focus-index < station-count + 4) { root.focus-index = station-count + 4; }
+                } else if (event.text == Key.UpArrow) {
+                    if (root.focus-index < station-count) {
+                        if (root.focus-index >= 2) { root.focus-index -= 2; }
+                    } else if (root.focus-index < station-count + 4) {
+                        if (station-count > 0) { root.focus-index = station-count - 1; }
+                    } else if (root.focus-index == station-count + 4) { root.focus-index = station-count + 3; }
+                } else if (event.text == Key.Return) {
+                    if (root.focus-index < station-count) { root.station-selected(root.stations[root.focus-index].id); }
+                    else if (root.focus-index == station-count) { root.play-requested(); }
+                    else if (root.focus-index == station-count + 1) { root.pause-requested(); }
+                    else if (root.focus-index == station-count + 2) { root.resume-requested(); }
+                    else if (root.focus-index == station-count + 3) { root.stop-requested(); }
+                    else if (root.focus-index == station-count + 4) { root.manage-requested(); }
+                }
+                if (root.focus-index < station-count) {
+                    let row-top = (root.focus-index / 2) * 46px;
+                    let row-bottom = row-top + 40px;
+                    if (row-bottom + preset-scroll.content-y > preset-scroll.visible-height) {
+                        preset-scroll.content-y = preset-scroll.visible-height - row-bottom;
+                    } else if (row-top + preset-scroll.content-y < 0px) { preset-scroll.content-y = -row-top; }
+                }
+                accept
+            } else if (event.text == Key.Escape) {
+                root.back-requested();
+                accept
+            } else { reject }
+        }
 
     VerticalLayout {
         padding: 14px;
@@ -100,186 +151,80 @@ export component MainWindow inherits Window {
             }
         }
 
-        if !root.manage-mode: HorizontalLayout {
-            spacing: 10px;
-
+        if !root.manage-mode: VerticalLayout {
+            spacing: 8px;
             Rectangle {
-                width: 220px;
-                background: #1b2934;
-                border-width: 1px;
-                border-color: #405362;
-                clip: true;
-
-                VerticalLayout {
-                    padding: 9px;
-                    spacing: 6px;
-
-                    Text {
-                        text: "PRESET STATIONS";
-                        color: #a9bac6;
-                        font-size: 11px;
-                        font-weight: 700;
-                    }
-
-                    for station in root.stations: Rectangle {
-                        height: 36px;
-                        background: #263746;
-                        border-width: 1px;
-                        border-color: #526575;
-
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            alignment: center;
-                            spacing: 8px;
-
-                            Text {
-                                text: station.number;
-                                color: #72d99a;
-                                font-size: 13px;
-                                font-weight: 800;
-                            }
-
-                            Text {
-                                text: station.name;
-                                color: #f4f8fb;
-                                font-size: 13px;
-                                overflow: elide;
-                            }
-                        }
-
-                        TouchArea {
-                            clicked => { root.station-selected(station.id); }
-                        }
-                    }
-
-                    Rectangle { background: transparent; }
-                    Text {
-                        text: "Select a preset, then press PLAY";
-                        color: #8fa1ae;
-                        font-size: 10px;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
-            Rectangle {
+                height: 150px;
                 background: #07130f;
                 border-width: 2px;
                 border-color: #315c45;
-
                 VerticalLayout {
-                    padding: 13px;
-                    spacing: 6px;
-
+                    padding: 12px;
+                    spacing: 5px;
                     HorizontalLayout {
-                        Text {
-                            text: "NOW PLAYING";
-                            color: #72d99a;
-                            font-size: 11px;
-                            font-weight: 700;
-                        }
+                        Text { text: "NOW PLAYING"; color: #72d99a; font-size: 11px; font-weight: 700; }
                         Rectangle { background: transparent; }
-                        Text {
-                            text: "PRESET " + root.station-number;
-                            color: #72d99a;
-                            font-size: 11px;
-                            font-weight: 700;
-                        }
+                        Text { text: "PRESET " + root.station-number; color: #72d99a; font-size: 11px; font-weight: 700; }
                     }
-
-                    Text {
-                        text: root.current-station;
-                        color: #baffce;
-                        font-size: 27px;
-                        font-weight: 800;
-                        overflow: elide;
-                    }
-
-                    Text {
-                        text: root.track-artist;
-                        color: #e0f8e8;
-                        font-size: 17px;
-                        font-weight: 600;
-                        overflow: elide;
-                    }
-
-                    Text {
-                        text: root.track-title;
-                        color: #a7cbb4;
-                        font-size: 15px;
-                        overflow: elide;
-                    }
-
-                    Rectangle {
-                        height: 1px;
-                        background: #315c45;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-
-                        VerticalLayout {
-                            Text { text: "STREAM HOST"; color: #72d99a; font-size: 10px; }
-                            Text { text: root.stream-host; color: #e0f8e8; font-size: 13px; overflow: elide; }
-                        }
-                        VerticalLayout {
-                            Text { text: "SERVER IP"; color: #72d99a; font-size: 10px; }
-                            Text { text: root.stream-ip; color: #e0f8e8; font-size: 13px; overflow: elide; }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 8px;
-
-                        VerticalLayout {
-                            Text { text: "SERVER LOCATION"; color: #72d99a; font-size: 10px; }
-                            Text { text: root.server-location; color: #e0f8e8; font-size: 12px; overflow: elide; }
-                        }
-                        VerticalLayout {
-                            Text { text: "BUFFERING"; color: #72d99a; font-size: 10px; }
-                            Text { text: root.buffer-status; color: #e0f8e8; font-size: 13px; }
-                        }
-                    }
-
+                    Text { text: root.current-station; color: #baffce; font-size: 27px; font-weight: 800; overflow: elide; }
+                    Text { text: root.track-artist; color: #e0f8e8; font-size: 17px; font-weight: 600; overflow: elide; }
+                    Text { text: root.track-title; color: #a7cbb4; font-size: 15px; overflow: elide; }
                     Rectangle { background: transparent; }
-                    Text {
-                        text: root.connection-status;
-                        color: #72d99a;
-                        font-size: 12px;
-                        font-weight: 700;
-                        overflow: elide;
+                    Text { text: root.connection-status; color: #72d99a; font-size: 12px; font-weight: 700; overflow: elide; }
+                }
+            }
+            HorizontalLayout {
+                height: 42px;
+                spacing: 8px;
+                FlatButton { width: (parent.width - 24px) / 4; height: 42px; label: "PLAY"; active: root.focus-index == root.stations.length; clicked => { root.play-requested(); } }
+                FlatButton { width: (parent.width - 24px) / 4; height: 42px; label: "PAUSE"; active: root.focus-index == root.stations.length + 1; clicked => { root.pause-requested(); } }
+                FlatButton { width: (parent.width - 24px) / 4; height: 42px; label: "RESUME"; active: root.focus-index == root.stations.length + 2; clicked => { root.resume-requested(); } }
+                FlatButton { width: (parent.width - 24px) / 4; height: 42px; label: "STOP"; active: root.focus-index == root.stations.length + 3; clicked => { root.stop-requested(); } }
+            }
+            HorizontalLayout {
+                height: 22px;
+                alignment: center;
+                Text { text: "PRESET STATIONS"; color: #a9bac6; font-size: 11px; font-weight: 700; }
+                Rectangle { background: transparent; }
+                Text { text: "ARROWS TO NAVIGATE  ·  ENTER TO SELECT"; color: #718391; font-size: 9px; }
+            }
+            ScrollView {
+                id: preset-scroll;
+                height: 142px;
+                width: parent.width;
+                content-width: parent.width;
+                content-height: ((root.stations.length + 1) / 2) * 46px;
+                vertical-scrollbar-policy: as-needed;
+                horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    width: parent.width;
+                    spacing: 6px;
+                    for row-index in 0..((root.stations.length + 1) / 2): Row {
+                        spacing: 8px;
+                        for station[i] in root.stations: if (i / 2 == row-index) Rectangle {
+                            width: (parent.width - 8px) / 2;
+                            height: 40px;
+                            background: root.focus-index == i ? #176b49 : #263746;
+                            border-width: root.focus-index == i ? 2px : 1px;
+                            border-color: root.focus-index == i ? #4bd28a : #526575;
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 9px;
+                                alignment: center;
+                                spacing: 9px;
+                                Text { text: station.number; color: #72d99a; font-size: 13px; font-weight: 800; }
+                                Text { text: station.name; color: #f4f8fb; font-size: 13px; font-weight: root.focus-index == i ? 800 : 500; overflow: elide; }
+                            }
+                            TouchArea {
+                                clicked => {
+                                    root.focus-index = i;
+                                    root.station-selected(station.id);
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        if !root.manage-mode: HorizontalLayout {
-            height: 48px;
-            spacing: 8px;
-
-            FlatButton {
-                width: 150px;
-                label: "PLAY";
-                active: true;
-                clicked => { root.play-requested(); }
-            }
-            FlatButton {
-                width: 150px;
-                label: "PAUSE";
-                clicked => { root.pause-requested(); }
-            }
-            FlatButton {
-                width: 150px;
-                label: "RESUME";
-                clicked => { root.resume-requested(); }
-            }
-            FlatButton {
-                width: 150px;
-                label: "STOP";
-                clicked => { root.stop-requested(); }
-            }
-            Rectangle { background: transparent; }
         }
 
         if root.manage-mode: HorizontalLayout {
@@ -433,6 +378,7 @@ export component MainWindow inherits Window {
             color: #718391;
             font-size: 10px;
             horizontal-alignment: center;
+        }
         }
     }
 }

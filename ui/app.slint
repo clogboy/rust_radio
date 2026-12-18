@@ -102,10 +102,64 @@ export component MainWindow inherits Window {
                     } else if (row-top + preset-scroll.content-y < 0px) { preset-scroll.content-y = -row-top; }
                 }
                 accept
-            } else if (event.text == Key.Escape) {
-                root.back-requested();
+            } else {
+                let station-count = root.stations.length;
+                let add-index = station-count * 2 + 1;
+                let save-index = station-count * 2 + 2;
+
+                if (event.text == Key.Escape) {
+                    root.back-requested();
+                } else if (event.text == Key.RightArrow) {
+                    if (root.focus-index == 0) {
+                        if (station-count > 0) { root.focus-index = 1; }
+                        else { root.focus-index = add-index; }
+                    } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (root.focus-index % 2 == 1) { root.focus-index += 1; }
+                    } else if (root.focus-index == add-index) {
+                        root.focus-index = save-index;
+                    }
+                } else if (event.text == Key.LeftArrow) {
+                    if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (root.focus-index % 2 == 0) { root.focus-index -= 1; }
+                    } else if (root.focus-index == save-index) {
+                        root.focus-index = add-index;
+                    }
+                } else if (event.text == Key.DownArrow) {
+                    if (root.focus-index == 0) {
+                        if (station-count > 0) { root.focus-index = 1; }
+                        else { root.focus-index = add-index; }
+                    } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (root.focus-index + 2 <= station-count * 2) { root.focus-index += 2; }
+                        else { root.focus-index = add-index; }
+                    } else if (root.focus-index == add-index) {
+                        root.focus-index = save-index;
+                    }
+                } else if (event.text == Key.UpArrow) {
+                    if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        if (root.focus-index > 2) { root.focus-index -= 2; }
+                        else { root.focus-index = 0; }
+                    } else if (root.focus-index == add-index || root.focus-index == save-index) {
+                        if (station-count > 0) { root.focus-index = station-count * 2; }
+                        else { root.focus-index = 0; }
+                    }
+                } else if (event.text == Key.Return) {
+                    if (root.focus-index == 0) {
+                        root.back-requested();
+                    } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
+                        let station-index = (root.focus-index - 1) / 2;
+                        if (root.focus-index % 2 == 1) {
+                            root.edit-station-requested(root.stations[station-index].id);
+                        } else {
+                            root.delete-station-requested(root.stations[station-index].id);
+                        }
+                    } else if (root.focus-index == add-index) {
+                        root.new-station-requested();
+                    } else if (root.focus-index == save-index) {
+                        root.save-station-requested(root.edit-name, root.edit-url);
+                    }
+                }
                 accept
-            } else { reject }
+            }
         }
 
     VerticalLayout {
@@ -144,7 +198,8 @@ export component MainWindow inherits Window {
             if root.manage-mode: FlatButton {
                 width: 118px;
                 label: "BACK TO TUNER";
-                active: root.focus-index == root.stations.length + 4;
+                active: root.focus-index == 0;
+                clicked => { root.focus-index = 0; root.back-requested(); }
                 clicked => { root.back-requested(); }
             }
         }
@@ -246,7 +301,7 @@ export component MainWindow inherits Window {
                         font-weight: 700;
                     }
 
-                    for station in root.stations: HorizontalLayout {
+                    for station[i] in root.stations: HorizontalLayout {
                         height: 35px;
                         spacing: 5px;
 
@@ -269,12 +324,14 @@ export component MainWindow inherits Window {
                         FlatButton {
                             width: 62px;
                             label: "EDIT";
-                            clicked => { root.edit-station-requested(station.id); }
+                            active: root.focus-index == i * 2 + 1;
+                            clicked => { root.focus-index = i * 2 + 1; root.edit-station-requested(station.id); }
                         }
                         FlatButton {
                             width: 62px;
                             label: "DELETE";
-                            clicked => { root.delete-station-requested(station.id); }
+                            active: root.focus-index == i * 2 + 2;
+                            clicked => { root.focus-index = i * 2 + 2; root.delete-station-requested(station.id); }
                         }
                     }
 
@@ -282,7 +339,8 @@ export component MainWindow inherits Window {
                     FlatButton {
                         height: 40px;
                         label: "+ ADD STATION";
-                        clicked => { root.new-station-requested(); }
+                        active: root.focus-index == root.stations.length * 2 + 1;
+                        clicked => { root.focus-index = root.stations.length * 2 + 1; root.new-station-requested(); }
                     }
                 }
             }
@@ -348,8 +406,8 @@ export component MainWindow inherits Window {
                     FlatButton {
                         height: 42px;
                         label: "SAVE STATION";
-                        active: true;
-                        clicked => { root.save-station-requested(root.edit-name, root.edit-url); }
+                        active: root.focus-index == root.stations.length * 2 + 2;
+                        clicked => { root.focus-index = root.stations.length * 2 + 2; root.save-station-requested(root.edit-name, root.edit-url); }
                     }
 
                     Text {

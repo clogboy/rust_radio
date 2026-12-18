@@ -245,33 +245,32 @@ export component MainWindow inherits Window {
                 height: 132px;
                 width: parent.width;
                 content-width: parent.width;
-                content-height: ((root.stations.length + 1) / 2) * 46px;
+                content-height: ((root.stations.length + 1) / 2) * 48px;
                 vertical-scrollbar-policy: as-needed;
                 horizontal-scrollbar-policy: always-off;
-                VerticalLayout {
+                GridLayout {
                     width: parent.width;
-                    spacing: 6px;
-                    for row_index in ((root.stations.length + 1) / 2): HorizontalLayout {
-                        spacing: 8px;
-                        for station[i] in root.stations: if (i / 2 == row_index) Rectangle {
-                            width: (parent.width - 8px) / 2;
-                            height: 40px;
-                            background: root.focus-index == i ? #176b49 : #263746;
-                            border-width: root.focus-index == i ? 2px : 1px;
-                            border-color: root.focus-index == i ? #4bd28a : #526575;
-                            HorizontalLayout {
-                                padding-left: 9px;
-                                padding-right: 9px;
-                                alignment: center;
-                                spacing: 9px;
-                                Text { text: station.number; color: #72d99a; font-size: 13px; font-weight: 800; }
-                                Text { text: station.name; color: #f4f8fb; font-size: 13px; font-weight: root.focus-index == i ? 800 : 500; overflow: elide; }
-                            }
-                            TouchArea {
-                                clicked => {
-                                    root.focus-index = i;
-                                    root.station-selected(station.id);
-                                }
+                    spacing: 8px;
+                    for station[i] in root.stations: Rectangle {
+                        row: i / 2;
+                        col: Math.mod(i, 2);
+                        width: (parent.width - 8px) / 2;
+                        height: 40px;
+                        background: root.focus-index == i ? #176b49 : #263746;
+                        border-width: root.focus-index == i ? 2px : 1px;
+                        border-color: root.focus-index == i ? #4bd28a : #526575;
+                        HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            alignment: center;
+                            spacing: 9px;
+                            Text { text: station.number; color: #72d99a; font-size: 13px; font-weight: 800; }
+                            Text { text: station.name; color: #f4f8fb; font-size: 13px; font-weight: root.focus-index == i ? 800 : 500; overflow: elide; }
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.focus-index = i;
+                                root.station-selected(station.id);
                             }
                         }
                     }

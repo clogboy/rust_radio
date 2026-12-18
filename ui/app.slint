@@ -200,7 +200,6 @@ export component MainWindow inherits Window {
                 label: "BACK TO TUNER";
                 active: root.focus-index == 0;
                 clicked => { root.focus-index = 0; root.back-requested(); }
-                clicked => { root.back-requested(); }
             }
         }
 

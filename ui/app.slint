@@ -1,4 +1,3 @@
-
 import { Button } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
@@ -7,25 +6,19 @@ export component MainWindow inherits Window {
     height: 480px;
     background: #101820;
 
-    in-out property <string> current-station:
-        "No station selected";
-
-    in-out property <string> connection-status:
-        "UI preview - daemon IPC volgt";
-
-    in-out property <int> volume: 65;
+    in-out property <string> current-station: "No station selected";
+    in-out property <string> connection-status: "Select a station";
 
     callback play-requested();
     callback pause-requested();
+    callback resume-requested();
     callback stop-requested();
     callback station-selected(string);
-    callback volume-step(int);
 
     VerticalLayout {
         padding: 20px;
         spacing: 12px;
 
-        // Header
         HorizontalLayout {
             alignment: center;
 
@@ -36,9 +29,7 @@ export component MainWindow inherits Window {
                 font-weight: 700;
             }
 
-            Rectangle {
-                background: transparent;
-            }
+            Rectangle { background: transparent; }
 
             Text {
                 text: "INTERNET RADIO";
@@ -47,7 +38,6 @@ export component MainWindow inherits Window {
             }
         }
 
-        // Current playback
         Rectangle {
             background: #1e293b;
             border-radius: 10px;
@@ -78,34 +68,31 @@ export component MainWindow inherits Window {
             }
         }
 
-        // Playback controls
         HorizontalLayout {
             alignment: center;
             spacing: 12px;
 
             Button {
                 text: "Play";
-                clicked => {
-                    root.play-requested();
-                }
+                clicked => { root.play-requested(); }
             }
 
             Button {
                 text: "Pause";
-                clicked => {
-                    root.pause-requested();
-                }
+                clicked => { root.pause-requested(); }
+            }
+
+            Button {
+                text: "Resume";
+                clicked => { root.resume-requested(); }
             }
 
             Button {
                 text: "Stop";
-                clicked => {
-                    root.stop-requested();
-                }
+                clicked => { root.stop-requested(); }
             }
         }
 
-        // Station list
         Text {
             text: "STATIONS";
             color: #94a3b8;
@@ -118,72 +105,24 @@ export component MainWindow inherits Window {
 
             Button {
                 text: "Radio Paradise";
-                clicked => {
-                    root.station-selected("radio-paradise");
-                }
+                clicked => { root.station-selected("radio-paradise"); }
             }
 
             Button {
                 text: "SomaFM Groove Salad";
-                clicked => {
-                    root.station-selected("soma-groove");
-                }
+                clicked => { root.station-selected("soma-groove"); }
             }
 
             Button {
                 text: "BBC Radio 6";
-                clicked => {
-                    root.station-selected("bbc-6");
-                }
+                clicked => { root.station-selected("bbc-6"); }
             }
         }
 
-        // Volume
-        Rectangle {
-            background: #1e293b;
-            border-radius: 8px;
-            height: 65px;
-
-            HorizontalLayout {
-                padding: 12px;
-                alignment: center;
-                spacing: 12px;
-
-                Text {
-                    text: "VOLUME";
-                    color: #94a3b8;
-                    font-size: 12px;
-                }
-
-                Button {
-                    text: "-";
-                    clicked => {
-                        root.volume-step(-5);
-                    }
-                }
-
-                Text {
-                    text: root.volume + "%";
-                    color: #f8fafc;
-                    font-size: 18px;
-                    horizontal-alignment: center;
-                }
-
-                Button {
-                    text: "+";
-                    clicked => {
-                        root.volume-step(5);
-                    }
-                }
-            }
-        }
-
-        Rectangle {
-            background: transparent;
-        }
+        Rectangle { background: transparent; }
 
         Text {
-            text: "CYBERRADIO | LOCAL AUDIO SERVICE";
+            text: "CYBERRADIO | LOCAL AUDIO PLAYER";
             color: #475569;
             font-size: 10px;
             horizontal-alignment: center;

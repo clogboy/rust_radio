@@ -1,0 +1,201 @@
+use gst::prelude::*;
+use gstreamer as gst;
+
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+#[derive(Debug)]
+pub enum PlayerCommand {
+    Play { uri: String, station: String },
+    Pause,
+    Resume,
+    Stop,
+    Shutdown,
+}
+
+#[derive(Debug)]
+pub enum PlayerEvent {
+    Status { station: Option<String>, status: String },
+    Error { station: Option<String>, message: String },
+}
+
+pub fn spawn_player() -> (Sender<PlayerCommand>, Receiver<PlayerEvent>, JoinHandle<()>) {
+    let (command_tx, command_rx) = mpsc::channel();
+    let (event_tx, event_rx) = mpsc::channel();
+
+    let worker = thread::spawn(move || player_loop(command_rx, event_tx));
+
+    (command_tx, event_rx, worker)
+}
+
+fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent>) {
+    if let Err(error) = gst::init() {
+        let _ = event_tx.send(PlayerEvent::Error {
+            station: None,
+            message: format!("GStreamer initialization failed: {error}"),
+        });
+        return;
+    }
+
+    let mut pipeline: Option<gst::Element> = None;
+    let mut current_station: Option<String> = None;
+    let mut running = true;
+
+    while running {
+        match command_rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(PlayerCommand::Play { uri, station }) => {
+                if let Some(old_pipeline) = pipeline.take() {
+                    let _ = old_pipeline.set_state(gst::State::Null);
+                }
+                current_station = Some(station);
+
+                match start_pipeline(&uri) {
+                    Ok(new_pipeline) => {
+                        pipeline = Some(new_pipeline);
+                        let _ = event_tx.send(PlayerEvent::Status {
+                            station: current_station.clone(),
+                            status: "Connecting…".into(),
+                        });
+                    }
+                    Err(message) => {
+                        let _ = event_tx.send(PlayerEvent::Error {
+                            station: current_station.clone(),
+                            message,
+                        });
+                    }
+                }
+            }
+            Ok(PlayerCommand::Pause) => {
+                if let Some(active_pipeline) = pipeline.as_ref() {
+                    match active_pipeline.set_state(gst::State::Paused) {
+                        Ok(_) => {
+                            let _ = event_tx.send(PlayerEvent::Status {
+                                station: current_station.clone(),
+                                status: "Pausing…".into(),
+                            });
+                        }
+                        Err(error) => {
+                            let _ = event_tx.send(PlayerEvent::Error {
+                                station: current_station.clone(),
+                                message: format!("Could not pause playback: {error}"),
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(PlayerCommand::Resume) => {
+                if let Some(active_pipeline) = pipeline.as_ref() {
+                    match active_pipeline.set_state(gst::State::Playing) {
+                        Ok(_) => {
+                            let _ = event_tx.send(PlayerEvent::Status {
+                                station: current_station.clone(),
+                                status: "Resuming…".into(),
+                            });
+                        }
+                        Err(error) => {
+                            let _ = event_tx.send(PlayerEvent::Error {
+                                station: current_station.clone(),
+                                message: format!("Could not resume playback: {error}"),
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(PlayerCommand::Stop) => {
+                if let Some(active_pipeline) = pipeline.take() {
+                    let _ = active_pipeline.set_state(gst::State::Null);
+                }
+                let _ = event_tx.send(PlayerEvent::Status {
+                    station: current_station.clone(),
+                    status: "Stopped".into(),
+                });
+            }
+            Ok(PlayerCommand::Shutdown) => running = false,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => running = false,
+        }
+
+        if let Some(active_pipeline) = pipeline.as_ref() {
+            if let Some(bus) = active_pipeline.bus() {
+                if let Some(message) = bus.timed_pop_filtered(
+                    gst::ClockTime::from_mseconds(1),
+                    &[
+                        gst::MessageType::Error,
+                        gst::MessageType::Eos,
+                        gst::MessageType::StateChanged,
+                    ],
+                ) {
+                    match message.view() {
+                        gst::MessageView::Error(error) => {
+                            let mut details = error.error().to_string();
+                            if let Some(debug) = error.debug() {
+                                details.push_str(": ");
+                                details.push_str(&debug);
+                            }
+                            let _ = active_pipeline.set_state(gst::State::Null);
+                            pipeline = None;
+                            let _ = event_tx.send(PlayerEvent::Error {
+                                station: current_station.clone(),
+                                message: details,
+                            });
+                        }
+                        gst::MessageView::Eos(..) => {
+                            let _ = active_pipeline.set_state(gst::State::Null);
+                            pipeline = None;
+                            let _ = event_tx.send(PlayerEvent::Status {
+                                station: current_station.clone(),
+                                status: "Stream ended".into(),
+                            });
+                        }
+                        gst::MessageView::StateChanged(state) => {
+                            let is_pipeline_message = message
+                                .src()
+                                .is_some_and(|source| source.name() == active_pipeline.name());
+
+                            if is_pipeline_message {
+                                let status = match state.current() {
+                                    gst::State::Playing => Some("Playing"),
+                                    gst::State::Paused => Some("Paused"),
+                                    _ => None,
+                                };
+
+                                if let Some(status) = status {
+                                    let _ = event_tx.send(PlayerEvent::Status {
+                                        station: current_station.clone(),
+                                        status: status.into(),
+                                    });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(active_pipeline) = pipeline {
+        let _ = active_pipeline.set_state(gst::State::Null);
+    }
+    let _ = event_tx.send(PlayerEvent::Status {
+        station: current_station,
+        status: "Audio engine stopped".into(),
+    });
+}
+
+fn start_pipeline(uri: &str) -> Result<gst::Element, String> {
+    if !uri.starts_with("http://") && !uri.starts_with("https://") {
+        return Err("Only HTTP and HTTPS streams are supported.".into());
+    }
+
+    let player = gst::ElementFactory::make("playbin")
+        .build()
+        .map_err(|error| format!("Could not create GStreamer playbin: {error}"))?;
+
+    player.set_property("uri", uri);
+    player.set_state(gst::State::Playing)
+        .map_err(|error| format!("Could not start stream: {error}"))?;
+
+    Ok(player)
+}

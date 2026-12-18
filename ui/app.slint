@@ -141,6 +141,7 @@ export component MainWindow inherits Window {
             if !root.manage-mode: FlatButton {
                 width: 118px;
                 label: "STATION SETUP";
+                active: root.focus-index == root.stations.length + 4;
                 clicked => { root.manage-requested(); }
             }
 
@@ -199,7 +200,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     width: parent.width;
                     spacing: 6px;
-                    for row-index in 0..((root.stations.length + 1) / 2): Row {
+                    for row-index in 0..((root.stations.length + 1) / 2): HorizontalLayout {
                         spacing: 8px;
                         for station[i] in root.stations: if (i / 2 == row-index) Rectangle {
                             width: (parent.width - 8px) / 2;

@@ -68,11 +68,11 @@ export component MainWindow inherits Window {
                 let station-count = root.stations.length;
                 if (event.text == Key.RightArrow) {
                     if (root.focus-index < station-count) {
-                        if (root.focus-index % 2 == 0 && root.focus-index + 1 < station-count) { root.focus-index += 1; }
+                        if (Math.mod(root.focus-index, 2) == 0 && root.focus-index + 1 < station-count) { root.focus-index += 1; }
                     } else if (root.focus-index < station-count + 3) { root.focus-index += 1; }
                 } else if (event.text == Key.LeftArrow) {
                     if (root.focus-index < station-count) {
-                        if (root.focus-index % 2 == 1) { root.focus-index -= 1; }
+                        if (Math.mod(root.focus-index, 2) == 1) { root.focus-index -= 1; }
                     } else if (root.focus-index > station-count && root.focus-index < station-count + 4) { root.focus-index -= 1; }
                     else if (root.focus-index == station-count + 4) { root.focus-index = station-count + 3; }
                 } else if (event.text == Key.DownArrow) {
@@ -114,13 +114,13 @@ export component MainWindow inherits Window {
                         if (station-count > 0) { root.focus-index = 1; }
                         else { root.focus-index = add-index; }
                     } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
-                        if (root.focus-index % 2 == 1) { root.focus-index += 1; }
+                        if (Math.mod(root.focus-index, 2) == 1) { root.focus-index += 1; }
                     } else if (root.focus-index == add-index) {
                         root.focus-index = save-index;
                     }
                 } else if (event.text == Key.LeftArrow) {
                     if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
-                        if (root.focus-index % 2 == 0) { root.focus-index -= 1; }
+                        if (Math.mod(root.focus-index, 2) == 0) { root.focus-index -= 1; }
                     } else if (root.focus-index == save-index) {
                         root.focus-index = add-index;
                     }
@@ -147,7 +147,7 @@ export component MainWindow inherits Window {
                         root.back-requested();
                     } else if (root.focus-index >= 1 && root.focus-index <= station-count * 2) {
                         let station-index = (root.focus-index - 1) / 2;
-                        if (root.focus-index % 2 == 1) {
+                        if (Math.mod(root.focus-index, 2) == 1) {
                             root.edit-station-requested(root.stations[station-index].id);
                         } else {
                             root.delete-station-requested(root.stations[station-index].id);

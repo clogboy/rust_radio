@@ -1,6 +1,6 @@
 # CyberRadio — Crostini package
 
-The first binary package targets Debian-based ChromeOS Crostini on **amd64**.
+The first binary package targets Debian-based ChromeOS Crostini on **amd64 or arm64**, matching the Crostini container architecture.
 
 ## Build
 
@@ -53,7 +53,7 @@ Uninstalling the package deliberately preserves station settings in `~/.config/c
 
 ## Scope and limitations
 
-- This package is currently amd64-only and intended for Debian-based Crostini.
+- The package is built natively for the current Crostini architecture (amd64 or arm64) and is intended for Debian-based Crostini.
 - GStreamer and Slint runtime libraries are system dependencies declared by the Debian package; they are not bundled.
 - The package contains the application binary and systemd user unit. The installation scripts remain in the source repository.
 - The daemon and UI use a small newline-delimited local socket protocol. The socket is placed in a user-owned runtime directory with restrictive permissions.

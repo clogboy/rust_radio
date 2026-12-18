@@ -11,7 +11,7 @@ ROOT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 PACKAGE="${1:-}"
 
 if [[ -z "$PACKAGE" ]]; then
-    PACKAGE="$(find "$ROOT_DIR/dist" -maxdepth 1 -type f -name 'cyberradio_*_amd64.deb' -print -quit 2>/dev/null || true)"
+    PACKAGE="$(find "$ROOT_DIR/dist" -maxdepth 1 -type f -name 'cyberradio_*_*.deb' -print -quit 2>/dev/null || true)"
 fi
 
 if [[ -z "$PACKAGE" || ! -f "$PACKAGE" ]]; then

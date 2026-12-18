@@ -35,6 +35,7 @@ fn write_commands(stream: UnixStream, commands: Receiver<PlayerCommand>) {
             break;
         }
     }
+    let _ = writer.get_ref().shutdown(std::net::Shutdown::Both);
 }
 
 fn read_events(stream: UnixStream, events: Sender<PlayerEvent>) {

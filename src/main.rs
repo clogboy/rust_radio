@@ -58,79 +58,18 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 
     ui.set_stations(station_model(&station_list.borrow()));
 
-    let play_tx = command_tx.clone();
-    let play_station = Rc::clone(&selected_station);
-    let play_station_list = Rc::clone(&station_list);
-    let play_ui = ui.as_weak();
-    ui.on_play_requested(move || {
-        let Some(station) = play_station.borrow().clone() else {
-            if let Some(ui) = play_ui.upgrade() {
-                ui.set_connection_status("Select a preset first".into());
-            }
-            return;
-        };
-
-        let station_number = play_station_list
-            .borrow()
-            .iter()
-            .position(|item| item.id == station.id)
-            .map(|index| index + 1)
-            .unwrap_or_default();
-
-        if play_tx
-            .send(PlayerCommand::Play {
-                uri: station.stream_url,
-                station: station.name,
-            })
-            .is_err()
-        {
-            if let Some(ui) = play_ui.upgrade() {
-                ui.set_connection_status("Audio engine unavailable".into());
-            }
-        } else if let Some(ui) = play_ui.upgrade() {
-            ui.set_station_number(format!("{station_number:02}").into());
-            ui.set_connection_status("Connecting…".into());
-            ui.set_track_artist("—".into());
-            ui.set_track_title("Waiting for stream metadata".into());
-        }
-    });
-
-    let pause_tx = command_tx.clone();
-    let pause_ui = ui.as_weak();
-    ui.on_pause_requested(move || {
-        if pause_tx.send(PlayerCommand::Pause).is_err() {
-            if let Some(ui) = pause_ui.upgrade() {
-                ui.set_connection_status("Audio engine unavailable".into());
-            }
-        }
-    });
-
-    let resume_tx = command_tx.clone();
-    let resume_ui = ui.as_weak();
-    ui.on_resume_requested(move || {
-        if resume_tx.send(PlayerCommand::Resume).is_err() {
-            if let Some(ui) = resume_ui.upgrade() {
-                ui.set_connection_status("Audio engine unavailable".into());
-            }
-        }
-    });
-
-    let stop_tx = command_tx.clone();
-    let stop_ui = ui.as_weak();
-    ui.on_stop_requested(move || {
-        if stop_tx.send(PlayerCommand::Stop).is_err() {
-            if let Some(ui) = stop_ui.upgrade() {
-                ui.set_connection_status("Audio engine unavailable".into());
-            }
-        }
-    });
-
     let select_station_list = Rc::clone(&station_list);
     let select_station = Rc::clone(&selected_station);
     let select_tx = command_tx.clone();
     let select_ui = ui.as_weak();
     ui.on_station_selected(move |station_id| {
         let station = find_station(&select_station_list.borrow(), station_id.as_str());
+        let was_selected = station.as_ref().is_some_and(|station| {
+            select_station
+                .borrow()
+                .as_ref()
+                .is_some_and(|selected| selected.id == station.id)
+        });
         *select_station.borrow_mut() = station.clone();
 
         if let Some(ui) = select_ui.upgrade() {
@@ -143,18 +82,26 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                         .map(|index| index + 1)
                         .unwrap_or_default();
 
-                    if select_tx
-                        .send(PlayerCommand::Play {
+                    let command = if was_selected {
+                        PlayerCommand::Toggle {
                             uri: station.stream_url.clone(),
                             station: station.name.clone(),
-                        })
-                        .is_ok()
-                    {
+                        }
+                    } else {
+                        PlayerCommand::Play {
+                            uri: station.stream_url.clone(),
+                            station: station.name.clone(),
+                        }
+                    };
+
+                    if select_tx.send(command).is_ok() {
                         ui.set_station_number(format!("{number:02}").into());
                         ui.set_current_station(station.name.into());
-                        ui.set_connection_status("Connecting…".into());
-                        ui.set_track_artist("—".into());
-                        ui.set_track_title("Waiting for stream metadata".into());
+                        if !was_selected {
+                            ui.set_connection_status("Connecting…".into());
+                            ui.set_track_artist("—".into());
+                            ui.set_track_title("Waiting for stream metadata".into());
+                        }
                     } else {
                         ui.set_connection_status("Audio engine unavailable".into());
                     }

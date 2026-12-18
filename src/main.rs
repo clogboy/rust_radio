@@ -92,10 +92,6 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
             ui.set_connection_status("Connecting…".into());
             ui.set_track_artist("—".into());
             ui.set_track_title("Waiting for stream metadata".into());
-            ui.set_stream_host("Resolving…".into());
-            ui.set_stream_ip("Resolving…".into());
-            ui.set_buffer_status("—".into());
-            ui.set_server_location("Not available".into());
         }
     });
 
@@ -131,6 +127,7 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
 
     let select_station_list = Rc::clone(&station_list);
     let select_station = Rc::clone(&selected_station);
+    let select_tx = command_tx.clone();
     let select_ui = ui.as_weak();
     ui.on_station_selected(move |station_id| {
         let station = find_station(&select_station_list.borrow(), station_id.as_str());
@@ -145,9 +142,22 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                         .position(|item| item.id == station.id)
                         .map(|index| index + 1)
                         .unwrap_or_default();
-                    ui.set_connection_status(
-                        format!("Preset {number:02} selected · press PLAY").into(),
-                    );
+
+                    if select_tx
+                        .send(PlayerCommand::Play {
+                            uri: station.stream_url.clone(),
+                            station: station.name.clone(),
+                        })
+                        .is_ok()
+                    {
+                        ui.set_station_number(format!("{number:02}").into());
+                        ui.set_current_station(station.name.into());
+                        ui.set_connection_status("Connecting…".into());
+                        ui.set_track_artist("—".into());
+                        ui.set_track_title("Waiting for stream metadata".into());
+                    } else {
+                        ui.set_connection_status("Audio engine unavailable".into());
+                    }
                 }
                 None => ui.set_connection_status("Station not found".into()),
             }
@@ -331,10 +341,6 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                             }
                             ui.set_connection_status(format!("Playback error: {message}").into());
                         }
-                        PlayerEvent::StreamInfo { host, ip } => {
-                            ui.set_stream_host(host.into());
-                            ui.set_stream_ip(ip.into());
-                        }
                         PlayerEvent::Metadata { artist, title } => {
                             ui.set_track_artist(if artist.is_empty() {
                                 "—".into()
@@ -345,13 +351,6 @@ fn run_ui() -> Result<(), Box<dyn Error>> {
                                 "—".into()
                             } else {
                                 title.into()
-                            });
-                        }
-                        PlayerEvent::Buffering { percent } => {
-                            ui.set_buffer_status(if percent == 0 {
-                                "—".into()
-                            } else {
-                                format!("{percent}%").into()
                             });
                         }
                     }
@@ -415,9 +414,7 @@ fn play_url(uri: &str) -> Result<(), Box<dyn Error>> {
                 let _ = worker.join();
                 return Err(io::Error::other(message).into());
             }
-            Ok(PlayerEvent::StreamInfo { host, ip }) => println!("Stream: {host} ({ip})"),
             Ok(PlayerEvent::Metadata { artist, title }) => println!("{artist} — {title}"),
-            Ok(PlayerEvent::Buffering { percent }) => println!("Buffering: {percent}%"),
             Err(_) => break,
         }
     }

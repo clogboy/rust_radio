@@ -204,7 +204,7 @@ fn player_loop(command_rx: Receiver<PlayerCommand>, event_tx: Sender<PlayerEvent
                                 let _ = active_pipeline.set_state(gst::State::Paused);
                                 let _ = event_tx.send(PlayerEvent::Status {
                                     station: current_station.clone(),
-                                    status: format!("Buffering {percent}%"),
+                                    status: "Buffering…".into(),
                                 });
                             } else if desired_playing && percent == 100 {
                                 let _ = active_pipeline.set_state(gst::State::Playing);

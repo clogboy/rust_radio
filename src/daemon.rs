@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Duration;
 
 enum ClientInput {
-    Command(PlayerCommand),
-    Disconnected,
+    Command(usize, PlayerCommand),
+    Disconnected(usize),
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -37,6 +37,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let (input_tx, input_rx) = mpsc::channel();
     let mut client_writer: Option<UnixStream> = None;
     let mut client_reader_stream: Option<UnixStream> = None;
+    let mut active_client_id: Option<usize> = None;
+    let mut next_client_id = 1usize;
     let mut running = true;
 
     println!("CyberRadio daemon listening on {}", socket_path.display());
@@ -44,16 +46,37 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     while running {
         match listener.accept() {
             Ok((stream, _)) => {
-                if client_writer.is_none() {
-                    let writer = stream.try_clone()?;
-                    let reader = stream.try_clone()?;
-                    client_writer = Some(writer);
-                    client_reader_stream = Some(stream);
-                    spawn_client_reader(reader, input_tx.clone());
-                    println!("UI client connected");
-                } else {
-                    // A second connection is reserved for administrative commands such as stop-daemon.
-                    spawn_control_reader(stream, input_tx.clone());
+                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                let handshake_stream = stream.try_clone()?;
+                let mut handshake_reader = BufReader::new(handshake_stream);
+                let mut handshake = String::new();
+                let handshake_result = handshake_reader.read_line(&mut handshake);
+                if handshake_result.is_err() {
+                    continue;
+                }
+                let _ = stream.set_read_timeout(None);
+
+                match handshake.trim_end() {
+                    "HELLO" => {
+                        if let Some(old_stream) = client_reader_stream.take() {
+                            let _ = old_stream.shutdown(std::net::Shutdown::Both);
+                        }
+                        let writer = stream.try_clone()?;
+                        let reader = stream.try_clone()?;
+                        let client_id = next_client_id;
+                        next_client_id = next_client_id.wrapping_add(1).max(1);
+                        client_writer = Some(writer);
+                        client_reader_stream = Some(stream);
+                        active_client_id = Some(client_id);
+                        spawn_client_reader(reader, input_tx.clone(), client_id);
+                        println!("UI client {client_id} connected");
+                    }
+                    "SHUTDOWN" => {
+                        let _ = input_tx.send(ClientInput::Command(0, PlayerCommand::Shutdown));
+                    }
+                    _ => {
+                        eprintln!("Rejected connection without a valid handshake");
+                    }
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
@@ -62,21 +85,24 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
         loop {
             match input_rx.try_recv() {
-                Ok(ClientInput::Command(PlayerCommand::Shutdown)) => {
+                Ok(ClientInput::Command(client_id, PlayerCommand::Shutdown)) if client_id == 0 || Some(client_id) == active_client_id => {
                     running = false;
                     break;
                 }
-                Ok(ClientInput::Command(command)) => {
+                Ok(ClientInput::Command(client_id, command)) if Some(client_id) == active_client_id => {
                     if player_tx.send(command).is_err() {
                         running = false;
                         break;
                     }
                 }
-                Ok(ClientInput::Disconnected) => {
+                Ok(ClientInput::Command(_, _)) => {}
+                Ok(ClientInput::Disconnected(client_id)) if Some(client_id) == active_client_id => {
                     client_writer = None;
                     client_reader_stream = None;
+                    active_client_id = None;
                     println!("UI client disconnected");
                 }
+                Ok(ClientInput::Disconnected(_)) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     running = false;
@@ -93,6 +119,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 eprintln!("UI client write failed: {error}");
                 client_writer = None;
                 client_reader_stream = None;
+                active_client_id = None;
             }
         }
 
@@ -120,24 +147,14 @@ pub fn stop() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn spawn_control_reader(stream: UnixStream, sender: Sender<ClientInput>) {
-    thread::spawn(move || {
-        let mut line = String::new();
-        let mut reader = BufReader::new(stream);
-        if reader.read_line(&mut line).is_ok() && line.trim_end() == "SHUTDOWN" {
-            let _ = sender.send(ClientInput::Command(PlayerCommand::Shutdown));
-        }
-    });
-}
-
-fn spawn_client_reader(stream: UnixStream, sender: Sender<ClientInput>) {
+fn spawn_client_reader(stream: UnixStream, sender: Sender<ClientInput>, client_id: usize) {
     thread::spawn(move || {
         let reader = BufReader::new(stream);
         for line in reader.lines() {
             match line {
                 Ok(line) => match parse_command(&line) {
                     Ok(command) => {
-                        if sender.send(ClientInput::Command(command)).is_err() {
+                        if sender.send(ClientInput::Command(client_id, command)).is_err() {
                             return;
                         }
                     }
@@ -149,7 +166,7 @@ fn spawn_client_reader(stream: UnixStream, sender: Sender<ClientInput>) {
                 }
             }
         }
-        let _ = sender.send(ClientInput::Disconnected);
+        let _ = sender.send(ClientInput::Disconnected(client_id));
     });
 }
 

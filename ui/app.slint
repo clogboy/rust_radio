@@ -240,8 +240,7 @@ export component MainWindow inherits Window {
                 Rectangle { background: transparent; }
                 Text { text: "ARROWS TO NAVIGATE  ·  ENTER TO PLAY"; color: #718391; font-size: 9px; }
             }
-            ScrollView {
-                id: preset-scroll;
+            preset-scroll := ScrollView {
                 height: 132px;
                 width: parent.width;
                 content-width: parent.width;
